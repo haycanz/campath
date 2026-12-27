@@ -1,0 +1,23 @@
+Tradução da legenda automática em inglês de https://youtu.be/l2Wb37h3U_0 (feita à mão, com os comandos corrigidos).
+
+[00:00] Oi, pessoal, meu nome é Anthony Perfetto. Já quis fazer um campath que vai da terceira pessoa para o ponto de vista do jogador logo antes de ele começar a atirar, como você viu aqui no Echoes of 2019? Estou aqui para ensinar. Vamos começar.
+[00:20] A chave para isso funcionar direito é estar no POV do jogador em que você quer terminar. Estamos no POV do magixx. Agora vamos sair do POV dele, mas ainda enganando a engine para ela achar que estamos no POV. Usamos mirv_input camera.
+[00:40] Com esse comando, estamos fora do POV. Você sabe que fez certo quando há braços flutuando. Se vir os braços flutuando, está tudo certo. Agora queremos montar o campath, mas
+[01:00] temos essa mira gigante no caminho. Poderíamos usar cl_drawhud 0, mas isso tira também o kill feed, e digamos que você queira o kill feed no seu filme. Então usamos cl_crosshairsize 0. Agora temos o HUD e tudo mais, mas sem mira.
+[01:20] Digamos que queremos algo legal com a câmera aqui. Para ficar bem suave, o penúltimo ponto do campath deve enquadrar o cara pulando da varanda, e o último ponto deve estar dentro do POV do magixx.
+[01:40] Então começamos um pouco antes do lugar onde queremos o penúltimo ponto e, em ticks, ainda não estamos no momento em que ele pula, para termos folga. Vamos fazer alguns pontos que eu chamo de "dummy" (de enchimento).
+[02:00] Eles não importam muito, não ligamos para a aparência deles; só estão ali para completar o campath. Esse é o primeiro. Para ele aparecer na tela, use mirv_campath draw enabled 1; para esconder, 0.
+[02:20] Temos o primeiro ponto. Deixamos passar um tempo, colocamos mais ou menos ali e fazemos mirv_campath add. Agora, esta é a cena
+[02:40] que queremos: pegar ele no ar. Vamos enquadrar. Agora a parte importante: o último ponto precisa estar no POV. Neste momento a engine acha que estamos no POV, mas, por causa
+[03:00] do comando do HLAE, estamos andando livremente. Para sair disso, apertamos Esc. Voltamos ao POV do jogador. Queremos um momento preciso em que a câmera entra no POV, e não dá para fazer isso com a demo pausada, porque
+[03:20] há um bug comum do CS:GO que faz o jogador pular para frente e para trás no mapa. Para contornar, temos de tocar a demo em velocidade lenta e adicionar o ponto ao vivo. Você pode colocar isso numa tecla,
+[03:40] mas eu digito no console, espero o momento exato em que quero o ponto e aperto Enter. Vamos ao console, demoui, e reduzimos para um quarto da velocidade.
+[04:00] Digito mirv_campath add no console, dou play e espero. Estou esperando o momento exato em que a USP do magixx começa a atirar, porque é ali que quero que o campath termine. Pode ser antes ou depois, mas eu quero que
+[04:20] o campath esteja no POV do magixx no momento em que ele começa a atirar. Assim que ele começou, apertei Enter. O campath agora está no POV dele. Vamos ver com mirv_campath print.
+[04:40] Vamos ao tick 6781 com demo_gototick. Para habilitar o campath, 1; para desabilitar, mirv_campath enabled 0. Queremos habilitar: mirv_campath enabled 1.
+[05:00] É muito, muito importante habilitar o campath enquanto você está no POV. Se habilitar em terceira pessoa ou fora do POV do jogador, não vai funcionar. Você tem de habilitar no POV do jogador em que o campath termina.
+[05:20] Isso é muito importante, então garanta que fez assim e tudo deve dar certo. Também desligamos os pontos na tela (draw enabled 0). Vou tocar em velocidade menor para olhar. Os primeiros pontos
+[05:40] não importam, porque provavelmente só vou usar do penúltimo ao último no filme, então pode ter um movimento estranho no começo. O que importa é pegar ele pulando no ar e depois entrar no POV.
+[06:00] Agora importa esta parte: queremos esse movimento bem suave, enquadrando o modelo do TR e recuando da ação até o ponto de vista do magixx, quando ele começa a atirar. Vamos ver se deu certo.
+[06:20] Não cortou aquela parede, ainda estamos bem. Recuando, recuando, recuando... lá vêm os braços dele. Lindo! E aí está: um campath em terceira pessoa que vai para o POV.
+[06:40] Ficou incrível. Se gostou do vídeo, curta, se inscreva e comente. Até a próxima.

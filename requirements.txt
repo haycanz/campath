@@ -1,0 +1,4 @@
+demoparser2==0.42.2
+customtkinter==6.0.0
+embreex==4.4.0.post1
+pycaw==20260927

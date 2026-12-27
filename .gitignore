@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Gerados por gerar_exe.bat
+build/
+/CampathAutomatico/
+
+# Baixados ou gerados pelo programa
+/ferramentas/
+/mapas/
+/campaths/
+*.dem
+
+# Pessoais
+/perfil_cs2/
+/config.json
