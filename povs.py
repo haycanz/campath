@@ -13,6 +13,7 @@ from demo import TICKRATE, Demo
 
 PHOTOS = demos.PHOTOS / "povs"
 NAME = re.compile(r"R(\d+)_(.+)_\d+_matou_\2_FakePOV", re.I)  # como app.py nomeia os vídeos
+ENEMY = re.compile(r"R(\d+)_(.+)_\d+_morreu_(.+)_FakePOV", re.I)  # a tela de um inimigo morto na jogada
 
 
 @dataclass(frozen=True)
@@ -24,11 +25,12 @@ class PovFile:
     @property
     def title(self):
         found = NAME.match(self.path.stem)
-        return found[2] if found else self.path.stem
+        enemy = ENEMY.match(self.path.stem)
+        return found[2] if found else f"{enemy[3]} (inimigo)" if enemy else self.path.stem
 
     @property
     def round(self):
-        found = NAME.match(self.path.stem)
+        found = NAME.match(self.path.stem) or ENEMY.match(self.path.stem)
         return f"Round {int(found[1])}" if found else ""
 
 
@@ -53,7 +55,7 @@ def demo_of(video, campaths):
 
     Os campaths da mesma jogada são criados pouco antes da gravação, na pasta da demo.
     """
-    found = NAME.match(video.path.stem)
+    found = NAME.match(video.path.stem) or ENEMY.match(video.path.stem)
     if not found or not campaths.is_dir():
         return None
     start, near = f"r{found[1]}_{found[2]}_".lower(), set()
@@ -89,7 +91,9 @@ def kills_from(demo, video, length, plain):
     for h in demo.highlights(1):
         if h.round != int(found[1]) or plain(h.player).lower() != found[2].lower():
             continue
-        for spans in (camera._round_spans(demo, h), camera._kill_spans(demo, h, h.kills)):
+        # os dois últimos são de quando os POVs iam até o fim do round
+        for spans in (camera._play_spans(demo, h), camera._kill_spans(demo, h, h.kills), camera._round_spans(demo, h),
+                      camera._kill_spans(demo, h, h.kills, camera.POST)):
             for clip in camera._pov_clip(demo, h, h.kills, spans):
                 if abs(clip.seconds - length) < 0.3:
                     return kills_of(clip)

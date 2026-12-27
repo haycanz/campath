@@ -907,7 +907,14 @@ class App(ctk.CTk):
                 box.select()
             box.grid(row=0, column=i, sticky="w")
             kinds.append(box)
-        self.with_campaths, self.with_pov, self.with_fake = kinds
+        # texto comprido: fica numa linha só dele
+        box = ctk.CTkCheckBox(row, text="Fake POV dos inimigos mortos", text_color=TEXT, font=(FONT, 13, "bold"), fg_color=BLUE,
+                              hover_color=BLUE_HOVER, border_color=LINE, corner_radius=2, checkbox_width=20, checkbox_height=20)
+        box.configure(command=lambda box=box: self.kinds_changed(box))
+        if self.cfg["with_enemies"]:
+            box.select()
+        box.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.with_campaths, self.with_pov, self.with_fake, self.with_enemies = *kinds, box
         top = ctk.CTkFrame(card, fg_color="transparent")
         top.pack(fill="x", padx=14)
         self.style_view = Player(top, self.cfg["style"], command=self.show_gallery)
@@ -934,20 +941,22 @@ class App(ctk.CTk):
         return card
 
     def kinds_changed(self, box):
-        """Campaths, POV e fake POV são independentes, mas pelo menos um fica marcado."""
-        if not any(b.get() for b in (self.with_campaths, self.with_pov, self.with_fake)):
+        """Campaths, POV, fake POV e o dos inimigos são independentes, mas pelo menos um fica marcado."""
+        if not any(b.get() for b in (self.with_campaths, self.with_pov, self.with_fake, self.with_enemies)):
             box.select()
-            self.status.set("Deixe marcado pelo menos um: Campaths, POV ou Fake POV.")
+            self.status.set("Deixe marcado pelo menos um: Campaths, POV, Fake POV ou Fake POV dos inimigos.")
             return
         self.describe(self.style.get())
         self.save_config()
 
     def describe(self, style):
         on = bool(self.with_campaths.get())
+        mine, fake = self.with_pov.get() or self.with_fake.get(), self.with_fake.get() or self.with_enemies.get()
         self.style_help.configure(text=camera.HELP[style] if on else
-                                  "Sem campath: só o round inteiro na visão do jogador. O estilo não é usado.")
+                                  "Sem campath: só as kills na visão do jogador. O estilo não é usado." if mine else
+                                  "Sem campath: só a tela de cada inimigo, até a morte dele. O estilo não é usado.")
         # sem campaths, a prévia é a do que vai ser criado
-        self.style_view.show(style if on else camera.FAKE_POV if self.with_fake.get() else camera.POV_ONLY)
+        self.style_view.show(style if on else camera.FAKE_POV if fake else camera.POV_ONLY)
         self.style_view.configure(cursor="hand2" if on else "")
         for item in (self.style, self.all_btn, self.track_btn):
             item.configure(state="normal" if on else "disabled")
@@ -2270,7 +2279,7 @@ class App(ctk.CTk):
 
     # ---- configurações -----------------------------------------------------
     def load_config(self):
-        cfg = dict(who=camera.KILLER, style=camera.AUTO, few_kills=False, fov=90, zoom=False, with_campaths=True, with_pov=True, with_fake=False, hide_hud=True, draw=False,
+        cfg = dict(who=camera.KILLER, style=camera.AUTO, few_kills=False, fov=90, zoom=False, with_campaths=True, with_pov=True, with_fake=False, with_enemies=False, hide_hud=True, draw=False,
                    actions=[], track=[None, True, 1.0], spots={}, spray_side=camera.FRONT, aim=game.DEMO_AIM, aim_codes={}, hidden_aims=[],
                    other_demos=[], demo_tags={}, pov_tags={}, pov_demos={}, pov_kills={}, demo_period="Todas", demo_order="Mais recentes",
                    folder=str(Path.home() / "Videos" / "Campaths"), fps="60", fps_pov="", fps_trans="", feed={}, size="1920x1080",
@@ -2337,7 +2346,7 @@ class App(ctk.CTk):
 
     def save_config(self):
         cfg = dict(who=self.who.get(), style=self.style.get(), fov=round(self.fov.get()), zoom=bool(self.zoom.get()),
-                   with_campaths=bool(self.with_campaths.get()), with_pov=bool(self.with_pov.get()), with_fake=bool(self.with_fake.get()), actions=self.marked(), spray_side=self.spray_side.get(),
+                   with_campaths=bool(self.with_campaths.get()), with_pov=bool(self.with_pov.get()), with_fake=bool(self.with_fake.get()), with_enemies=bool(self.with_enemies.get()), actions=self.marked(), spray_side=self.spray_side.get(),
                    aim=self.aim.get(), aim_codes=self.aim_codes, hidden_aims=self.hidden_aims,
                    other_demos=self.other_demos, demo_tags=self.demo_tags.saved, pov_tags=self.pov_tags.saved, pov_demos=self.pov_demos, pov_kills=self.pov_kills, demo_period=self.demo_period.get(), demo_order=self.demo_order.get(), track=[self.track.spot, self.track.zoom, self.track.speed], spots=self.spots, few_kills=bool(self.only.get()),
                    hide_hud=bool(self.hide_hud.get()), draw=bool(self.draw.get()), folder=self.folder.get(),
@@ -2640,15 +2649,16 @@ class App(ctk.CTk):
         hl, demo, geo = self.shown[int(sel[0])], self.demo, self.geo
         who, style, fov, zoom = self.who.get(), self.style.get(), round(self.fov.get()), bool(self.zoom.get())
         with_pov, with_fake, side = bool(self.with_pov.get()), bool(self.with_fake.get()), self.spray_side.get()
+        with_enemies = bool(self.with_enemies.get())
         actions = demo.actions_of(hl, self.marked())
         kill_options = {t: dict(o) for t, o in self.kill_options.get((hl.round, hl.steamid), {}).items()}
         first = list(self.first_clips) if keep else []
-        if not only and not self.with_campaths.get():  # só o POV ou o fake POV
+        if not only and not self.with_campaths.get():  # só os POVs
             who, kill_options, actions = camera.NOBODY, {}, []
             with_pov, with_fake = with_pov and bool(hl.kills), with_fake and bool(hl.kills)
         # nos rounds listados só pelas ações, as kills (menos de 3) não viram campath
         elif len(hl.kills) < 3:
-            who, with_pov, with_fake, style = camera.NOBODY, False, False, next(iter(camera.STYLES))
+            who, with_pov, with_fake, with_enemies, style = camera.NOBODY, False, False, False, next(iter(camera.STYLES))
         old, used, track = list(self.clips) if keep else [], [], self.track
         spots = dict(self.spots)
         if only:
@@ -2657,12 +2667,14 @@ class App(ctk.CTk):
                 own = {**own, "who": camera.KILLER}
             kill_options = {k.tick: {"who": camera.NOBODY} for k in hl.kills}
             kill_options[only.tick] = {"who": who, **own}
-            actions, with_pov, with_fake = [], False, False
+            actions, with_pov, with_fake, with_enemies = [], False, False, False
             # o Automático prefere um estilo que essa kill ainda não tem
             used = [c.style for c, *_ in old if any(k.tick == only.tick for k in c.kills or [])]
         else:  # o POV dessa jogada que já está na lista não entra de novo
-            there = {c.style for c, *_ in old if hl.kills and c.pov_only and c.kills and c.kills[0].tick == hl.kills[0].tick}
+            mine = [c for c, *_ in old if c.pov_only and c.role == camera.KILLER]
+            there = {c.style for c in mine if hl.kills and c.kills and c.kills[0].tick == hl.kills[0].tick}
             with_pov, with_fake = with_pov and camera.POV_ONLY not in there, with_fake and camera.FAKE_POV not in there
+            seen = {(c.steamid, c.kills[0].tick) for c, *_ in old if c.pov_only and c.role == camera.VICTIMS}
         campaths = only or bool(self.with_campaths.get())
         self.save_config()
 
@@ -2671,8 +2683,9 @@ class App(ctk.CTk):
             folder = OUT / safe_name(Path(demo.path).stem)
             folder.mkdir(parents=True, exist_ok=True)
             made, skipped = [], []
-            clips = camera.build(demo, geo, hl, who, style, fov, zoom, with_pov, kill_options, used, track, spots, with_fake)
-            clips = clips[:1] if only else clips
+            clips = camera.build(demo, geo, hl, who, style, fov, zoom, with_pov, kill_options, used, track, spots, with_fake, with_enemies)
+            clips = clips[:1] if only else [
+                c for c in clips if not (c.pov_only and c.role == camera.VICTIMS and (c.steamid, c.kills[0].tick) in seen)]
             pov = [c for c in clips if c.pov_only]
             clips = [c for c in clips if not c.pov_only]
             for a in actions:
@@ -2680,8 +2693,8 @@ class App(ctk.CTk):
                 (clips if clip else skipped).append(clip or a.kind)
             clips += pov
             if not clips:
-                raise ValueError(("Nada para criar: o POV dessa jogada já está na lista, ou o jogador não fez kills no round." if not campaths else
-                                  "Nada para criar: traga de volta o campath de uma kill (seta ao lado dela), marque POV ou Fake POV, ou mude quem aparece em Mais opções.")
+                raise ValueError(("Nada para criar: o POV dessa jogada já está na lista, o jogador não fez kills no round ou os inimigos eram bots." if not campaths else
+                                  "Nada para criar: traga de volta o campath de uma kill (seta ao lado dela), marque POV, Fake POV ou Fake POV dos inimigos, ou mude quem aparece em Mais opções.")
                                  if not skipped else "Não há caminho livre de paredes para as ações marcadas.")
             for n, clip in enumerate(clips, len(first) + 1):  # sem repetir o número de um clipe removido
                 if camera.verify(geo, clip):
@@ -2724,7 +2737,8 @@ class App(ctk.CTk):
         for i, (c, *_) in enumerate(self.clips):
             secs = f"{c.seconds:.1f} s"
             self.clip_table.insert("", "end", iid=str(i),
-                                   values=(i + 1, c.player, f"{c.role}: {c.style}" if c.role in SLUGS else c.style, secs))
+                                   values=(i + 1, c.player, f"{c.role}: {c.style}" if c.role in SLUGS else
+                                           "Fake POV do inimigo" if c.pov_only and c.role == camera.VICTIMS else c.style, secs))
         if self.clips:
             self.clip_table.selection_set(str(chosen))
             self.clip_table.see(str(chosen))

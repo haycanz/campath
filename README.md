@@ -14,7 +14,7 @@ pede administrador e não mexe no que já está instalado. Sem internet, aparece
    O programa mostra quantas são e quanto ocupam e pede confirmação. Elas não vão para a Lixeira. Demos em uso no programa ficam.
 2. **Escolha a jogada** na lista (rounds com 3+ kills). No menu de jogadores dá para marcar mais de um. Clique em **Kills**, no
    alto da tabela, para pôr as jogadas com mais kills primeiro; clique de novo (ou em **Round**) para voltar à ordem dos rounds.
-3. **Escolha o que criar**: marque **Campaths**, **POV** e **Fake POV** em qualquer combinação. Para fazer só um fake POV, deixe
+3. **Escolha o que criar**: marque **Campaths**, **POV**, **Fake POV** e **Fake POV dos inimigos mortos** em qualquer combinação. Para fazer só um fake POV, deixe
    marcado só ele. Com Campaths, escolha também o estilo (ou deixe em Automático). Clique em **Criar e assistir**.
 4. Clique em **Gravar todos os clipes**, ou selecione um e use **Gravar só este**.
 
@@ -39,10 +39,10 @@ do `.exe`. Depois de mudar o código, rode `gerar_exe.bat` de novo.
 | Estilo | Câmera | Entra no POV? |
 |---|---|---|
 | Automático | escolhe por jogada, sem repetir enquanto houver outro que combine | depende |
-| Aproximação no rosto | chega perto do rosto, de frente, e acaba ali, 0,5 s antes do primeiro tiro dele (as kills ficam no POV do round) | não |
+| Aproximação no rosto | chega perto do rosto, de frente, e acaba ali, 0,5 s antes do primeiro tiro dele (as kills ficam no POV) | não |
 | Recuo | começa colada e se afasta | corta |
 | Sequência | uma volta contínua no jogador (frente, alto, rosto, ombro), entra nos olhos e mostra a vítima caindo | sem corte, e sai |
-| Inimigos até o POV | mostra quem vai morrer, voa até os olhos de quem mata e acaba ali, antes do primeiro tiro dele (as kills ficam no POV do round) | sem corte |
+| Inimigos até o POV | mostra quem vai morrer, voa até os olhos de quem mata e acaba ali, antes do primeiro tiro dele (as kills ficam no POV) | sem corte |
 | Voo até o jogador | vem de longe, por trás | sem corte |
 | Grupo (câmera baixa) | quase parada, com até dois colegas próximos | corta |
 | Ombro (colado atrás) | segue no ombro, jogador fora do centro | não |
@@ -81,7 +81,7 @@ suave; Voo e Inimigos evitam atravessar smokes.
 **Opções por kill:** ao escolher uma jogada, as kills dela aparecem embaixo da lista. A engrenagem de cada kill
 abre uma janelinha para trocar o estilo, quem aparece e o FOV só dela, ou para não gravá-la. A lixeira tira o campath da kill
 e a seta volta a kill às opções gerais. O que não for mudado segue
-o geral; **Usar em todas as kills** copia as opções para as outras. A opção de não gravar não tira a kill do POV do round.
+o geral; **Usar em todas as kills** copia as opções para as outras. A opção de não gravar não tira a kill do POV.
 **Manter o jogador no centro da tela** muda só a direção da câmera, não o trajeto: ela segue o jogador sem suavizar tanto, e
 estilos que o deixam de lado (Ombro, Grupo) passam a centralizá-lo. Nos que entram no POV, vale até a câmera chegar perto
 dos olhos; em Inimigos, o centro é a primeira vítima. Se o
@@ -136,8 +136,8 @@ somam; **Desfazer** volta um de cada vez. Criar os clipes de novo apaga os ajust
 São regras com palavras conhecidas (`ajustes.py`), sem internet: o programa não vê o vídeo, então "ficou feio" não diz o que
 mudar. Nos estilos que acompanham o jogador, a velocidade é a dele. Se o ajuste inteiro não couber no lugar, entra só uma parte.
 
-**POV do jogador (com killfeed):** o round inteiro na visão de quem fez as kills, sem campath, do fim do freeze time até
-o fim do round ou a morte dele, num vídeo só. O killfeed mostra apenas as kills dele, sem assistências e sem as kills dos
+**POV do jogador (com killfeed):** a jogada na visão de quem fez as kills, sem campath, de 3 s antes da primeira kill até 1 s depois da
+última (ou até a morte dele), num vídeo só. Os tempos são `PRE` e `POV_POST`, em `camera.py`. O killfeed mostra apenas as kills dele, sem assistências e sem as kills dos
 outros. Se ele fica 8 s ou mais no mesmo lugar sem atirar, jogar granada, plantar ou defusar, esse trecho é cortado
 (limites `IDLE` em `camera.py`). Use esse estilo para gravar só o POV, ou deixe marcado **POV** no passo 2 (é o padrão)
 para tê-lo no fim da lista, depois dos campaths. Marcado só em algumas kills, pela engrenagem, grava só essas kills.
@@ -150,6 +150,11 @@ A tela é a de quem está jogando: HUD inteira (vida, munição, radar, placar) 
 Escolha o estilo **Fake POV (mirv_pov)**, no geral ou pela engrenagem de uma kill, ou marque **Fake POV**
 no passo 2. O comando só vale na carga da demo: ela é recarregada ao entrar no fake POV e ao voltar para os outros clipes.
 O vídeo sai com `FakePOV` no nome.
+
+**Fake POV dos inimigos mortos:** marque no passo 2 para ter também a tela de cada inimigo que o jogador matou na jogada, um clipe
+por inimigo, de alguns segundos antes da morte (`PRE` em `camera.py`) até 1 s depois. A demo é recarregada para cada inimigo, então demora
+mais. Os vídeos têm `morreu` e `FakePOV` no nome, ficam na pasta de quem fez a jogada e aparecem na aba **POVS**. Bots ficam de fora.
+
 O aviso "A bomba foi armada" só aparece quando ela é armada dentro do clipe: ao voltar a demo com ele na tela, o CS2 o deixava preso
 nos vídeos seguintes.
 

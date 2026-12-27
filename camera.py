@@ -20,6 +20,7 @@ CLEARANCE = 10         # distância mínima entre a câmera e qualquer superfíc
 STEP = 0.25            # segundos entre as posições escolhidas para a câmera
 KEYS_PER_STEP = 2      # pontos do campath em cada intervalo desses
 PRE, POST = 3.0, 2.0   # margem antes da primeira e depois da última kill
+POV_POST = 1.0         # margem depois da última kill nos clipes de POV e fake POV; antes da primeira vale PRE
 POST_DEATH = 1.5       # margem depois da morte, nos clipes de quem morreu
 IDLE = 8.0             # segundos no mesmo lugar, sem fazer nada, para o POV do round cortar o trecho
 IDLE_RADIUS = 48       # quanto ele pode se mexer e ainda contar como parado
@@ -104,8 +105,8 @@ HELP = {
     ORBIT: "Gira em volta do jogador.",
     FACE: "Mostra o jogador de frente o tempo todo.",
     POV: "Segue por trás e entra nos olhos dele antes do primeiro tiro.",
-    POV_ONLY: "O round inteiro na visão do jogador, sem campath.",
-    FAKE_POV: "O round inteiro como se o próprio jogador tivesse gravado a demo (mirv_pov), com a HUD normal do jogo. Recarrega a demo.",
+    POV_ONLY: "A visão do jogador, de 3 s antes da primeira kill até 1 s depois da última, sem campath.",
+    FAKE_POV: "O mesmo trecho do POV, como se o próprio jogador tivesse gravado a demo (mirv_pov), com a HUD normal do jogo. Recarrega a demo.",
 }
 # não valem com "Quem morreu": cortam para a primeira pessoa antes da morte, são a visão de quem matou ou (Frontal) o rosto
 NOT_VICTIMS = (SEQUENCE, ENEMIES, FLY, GROUP, FACE, *POVS)
@@ -260,10 +261,11 @@ def _wrap(deg):
 
 
 def build(demo, geo, highlight, who, style, fov=90.0, zoom=False, with_pov=False, kill_options=None, used=(),
-          track=Track(), spots=None, with_fake=False):
+          track=Track(), spots=None, with_fake=False, with_enemies=False):
     """Clipes do round: campaths de quem fez as kills, depois os de cada vítima e, no fim, o POV das kills num clipe só.
 
-    `with_pov` e `with_fake` incluem o round inteiro no POV normal e no fake POV.
+    `with_pov` e `with_fake` incluem todas as kills da jogada no POV normal e no fake POV; `with_enemies`, o fake POV de cada
+    inimigo que ele matou, um clipe por morte.
 
     `used`: estilos que o Automático deixa para depois, por já estarem em outros clipes.
     `kill_options` troca as opções de kills específicas: {tick da kill: {"style", "who", "fov", "center",
@@ -314,15 +316,17 @@ def build(demo, geo, highlight, who, style, fov=90.0, zoom=False, with_pov=False
         clip.recipe = again
         return clip
     shown = [k for k in highlight.kills if who_of(k) != NOBODY]
-    if not highlight.kills or not (shown or with_pov or with_fake):
+    if not highlight.kills or not (shown or with_pov or with_fake or with_enemies):
         return []
     pov = []
     for view, whole in ((POV_ONLY, with_pov), (FAKE_POV, with_fake)):
         if whole or (style == view and who not in (NOBODY, VICTIMS)):
-            pov += _pov_clip(demo, highlight, highlight.kills, _round_spans(demo, highlight), view)
+            pov += _pov_clip(demo, highlight, highlight.kills, _play_spans(demo, highlight), view)
         else:  # só as kills marcadas uma a uma
             kills = [k for k in shown if style_of(k) == view]
             pov += _pov_clip(demo, highlight, kills, _kill_spans(demo, highlight, kills), view)
+    if with_enemies:
+        pov += _enemy_clips(demo, highlight)
     clips, used = [], list(used)
     for near in split_clips(highlight.kills):
         for (killer, st, f, extra), ks in groupby(near, lambda k: (who_of(k) in (KILLER, BOTH), style_of(k), fov_of(k),
@@ -684,19 +688,44 @@ def _pov_clip(demo, hl, kills, spans, style=POV_ONLY):
     return parts if len(parts) == 1 else [clip(spans[0][0], spans[-1][1], kills, parts)]
 
 
-def _kill_spans(demo, hl, kills):
+def _enemy_clips(demo, hl):
+    """O fake POV de cada inimigo morto na jogada: os últimos segundos dele, até `POV_POST` depois da morte."""
+    out = []
+    for k in hl.kills:
+        track = demo.tracks.get(k.victim_id)
+        if track is None or k.victim_id == "0":  # bot: não tem steamid para o mirv_pov
+            continue
+        start = max(demo.round_start[hl.round], int(k.tick - PRE * TICKRATE))
+        out.append(Campath(FAKE_POV, VICTIMS, k.victim, start, int(k.tick + POV_POST * TICKRATE), *[np.zeros(0)] * 4, [k],
+                           slot=track.slot, steamid=k.victim_id))
+    return out
+
+
+def _kill_spans(demo, hl, kills, post=POV_POST):
     if not kills:
         return []
     return [(max(0, int(ks[0].tick - PRE * TICKRATE)),
-             _before_death(demo.tracks[hl.steamid], ks[-1].tick, int(ks[-1].tick + POST * TICKRATE)))
+             _before_death(demo.tracks[hl.steamid], ks[-1].tick, int(ks[-1].tick + post * TICKRATE)))
             for ks in split_clips(kills)]
 
 
+def _play_spans(demo, hl):
+    """De pouco antes da primeira kill até logo depois da última (ou até a morte dele), sem o tempo parado."""
+    first, last = hl.kills[0].tick, hl.kills[-1].tick
+    return _active_spans(demo, hl, max(demo.round_start[hl.round], int(first - PRE * TICKRATE)), int(last + POV_POST * TICKRATE))
+
+
 def _round_spans(demo, hl):
-    """O round inteiro do jogador, do fim do freeze time até o fim do round ou a morte dele, sem o tempo parado."""
-    tr, start, last = demo.tracks[hl.steamid], demo.round_start[hl.round], hl.kills[-1].tick
-    end = int(max(demo.round_end.get(hl.round, last), last) + POST * TICKRATE)
-    end = _before_death(tr, last, end)
+    """O round inteiro, do fim do freeze time ao fim dele: como os POVs eram gravados antes; ver povs.kills_from."""
+    last = hl.kills[-1].tick
+    return _active_spans(demo, hl, demo.round_start[hl.round],
+                         int(max(demo.round_end.get(hl.round, last), last) + POST * TICKRATE))
+
+
+def _active_spans(demo, hl, start, end):
+    """Os trechos entre `start` e `end` em que o jogador faz alguma coisa."""
+    tr = demo.tracks[hl.steamid]
+    end = _before_death(tr, hl.kills[-1].tick, end)
     m = (tr.tick >= start) & (tr.tick <= end)
     ticks, pos = tr.tick[m], tr.pos[m]
     # o que ele faz sem sair do lugar também conta como ação
