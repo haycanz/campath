@@ -1,0 +1,60 @@
+﻿CAMPATH AUTOMÁTICO - COMO INSTALAR
+==================================
+
+O QUE VOCÊ PRECISA TER
+- Windows de 64 bits.
+- Steam com o CS2 instalado (pode ser em qualquer disco).
+- Internet no primeiro uso.
+- Alguns GB livres para os vídeos.
+
+Não precisa instalar Python, HLAE nem FFmpeg.
+
+
+INSTALAÇÃO
+1. Em https://github.com/haycanz/campath/releases, na versão mais recente, abra
+   "Assets" e baixe o arquivo CampathAutomatico-v...-win64.zip.
+   (Não baixe o "Source code": ele é só o código do programa.)
+2. Clique no zip com o botão direito e escolha "Extrair tudo".
+   Extraia em uma pasta comum, como a Área de Trabalho.
+   Não use Arquivos de Programas: lá o programa não consegue salvar.
+3. Abra a pasta CampathAutomatico e clique em CampathAutomatico.exe.
+   Não tire o .exe de perto da pasta _internal: sozinho ele não abre.
+4. Se o Windows mostrar um aviso, clique em "Mais informações" e depois em
+   "Executar assim mesmo". Ele aparece porque o programa não tem assinatura
+   digital.
+5. Espere o programa baixar o que faltar (cerca de 130 MB). É só na primeira
+   vez.
+
+
+PRIMEIRO USO
+1. Baixe uma demo pelo CS2. Ela aparece na aba Demos.
+2. Clique na demo e espere ela abrir.
+3. Escolha a jogada na lista.
+4. Marque o que quer criar: Campaths, POV, Fake POV ou Fake POV dos inimigos
+   mortos.
+5. Clique em "Criar e assistir" e depois em "Gravar todos os clipes".
+   Não minimize o CS2 durante a gravação.
+
+Os vídeos ficam em Vídeos\Campaths, separados por jogador, mapa e jogada.
+Para mudar a pasta, vá em Opções > Vídeo.
+
+
+COMO ATUALIZAR
+1. Feche o programa.
+2. Extraia o zip novo por cima da pasta antiga e aceite substituir os arquivos.
+Suas configurações são mantidas.
+
+
+SE ALGO DER ERRADO
+- O programa não abre: confira se extraiu a pasta inteira do zip.
+- O antivírus bloqueou: libere a pasta que o programa mostrar no aviso e tente
+  de novo. O HLAE pode ser bloqueado porque se conecta ao jogo.
+- O download falhou: confira a internet e clique em "Tentar de novo".
+- Parou de funcionar depois de uma atualização do CS2: o HLAE pode precisar de
+  uma versão nova. Veja se há uma versão mais recente do programa em
+  https://github.com/haycanz/campath/releases
+
+
+IMPORTANTE
+O programa abre o CS2 em um modo que não permite jogar online (-insecure).
+Para jogar, feche o CS2 e abra de novo pela Steam.

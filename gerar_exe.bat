@@ -8,6 +8,7 @@ tasklist /FI "IMAGENAME eq CampathAutomatico.exe" /NH | "%SystemRoot%\System32\f
 robocopy build\saida\CampathAutomatico\_internal CampathAutomatico\_internal /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto erro
 copy /y build\saida\CampathAutomatico\CampathAutomatico.exe CampathAutomatico\ >nul || goto erro
+copy /y COMO_INSTALAR.txt CampathAutomatico\ >nul || goto erro
 robocopy ferramentas CampathAutomatico\ferramentas /E /XF ffmpeg.ini /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto erro
 echo Pronto: CampathAutomatico\CampathAutomatico.exe
