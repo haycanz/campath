@@ -1238,7 +1238,7 @@ class App(ctk.CTk):
         self.save_config()
 
         def work():
-            video = self.video_path(folder, files[0].stem.removesuffix("_1_saida"))
+            video = self.video_path(folder, files[0].stem.removesuffix("_1_saida"), sides[0].demo)
 
             def ready(demo):
                 self.log(f"Gravando a transição em {demo.map}. Não minimize o CS2.")
@@ -2893,7 +2893,7 @@ class App(ctk.CTk):
             saved = []
             for i, (clip, file, _) in enumerate(chosen, 1):
                 self.log(f"Gravando {i} de {len(chosen)}: {clip.player}. Não minimize o CS2.")
-                out = self.video_path(folder, file.stem)
+                out = self.video_path(folder, file.stem, demo)
                 demo.time_offset, ok = self.game.record_campath(
                     clip, file, demo.time_offset, out, fps_pov if clip.pov_only else fps, hide, self.cancel, aim)
                 if ok and clip.style == camera.FAKE_POV:
@@ -2914,13 +2914,16 @@ class App(ctk.CTk):
         self.show_stop()
 
     def video_folder(self):
-        """Pasta dos vídeos escolhida pelo usuário; dentro dela, cada jogador tem a sua."""
+        """Pasta dos vídeos escolhida pelo usuário; dentro dela, ver mudanca.place."""
         text = self.folder.get().strip()
         return Path(text) if text and Path(text).is_absolute() else None
 
-    def video_path(self, folder, name):
-        """Onde gravar o vídeo: na pasta do jogador, criada se ainda não existir."""
-        folder = folder / mudanca.player_folder(name)
+    def video_path(self, folder, name, demo):
+        """Onde gravar o vídeo: na pasta do jogador, do mapa e da jogada, criada se ainda não existir."""
+        file = next(iter(demos.find(None, [demo.path])), None)
+        if not file:
+            raise game.GameError("Não encontrei o arquivo da demo. Ele foi apagado ou movido.")
+        folder = folder / mudanca.place(name, file)
         self.make_folder(folder)
         return free_path(folder / f"{name}.mp4")
 

@@ -153,7 +153,7 @@ O vídeo sai com `FakePOV` no nome.
 
 **Fake POV dos inimigos mortos:** marque no passo 2 para ter também a tela de cada inimigo que o jogador matou na jogada, um clipe
 por inimigo, de alguns segundos antes da morte (`PRE` em `camera.py`) até 1 s depois. A demo é recarregada para cada inimigo, então demora
-mais. Os vídeos têm `morreu` e `FakePOV` no nome, ficam na pasta de quem fez a jogada e aparecem na aba **POVS**. Bots ficam de fora.
+mais. Os vídeos têm `morreu` e `FakePOV` no nome, ficam em `Fake POVs inimigos`, na pasta de quem fez a jogada, e aparecem na aba **POVS**. Bots ficam de fora.
 
 O aviso "A bomba foi armada" só aparece quando ela é armada dentro do clipe: ao voltar a demo com ele na tela, o CS2 o deixava preso
 nos vídeos seguintes.
@@ -189,8 +189,19 @@ nuvem da Steam. Mira, teclas, áudio e gráficos do seu CS2 não são alterados,
 e do fundo (com opacidade). "Padrão" volta à cor do jogo. Vale onde o killfeed aparece: no POV e nas transições. Com o CS2 aberto,
 muda na hora. Os comandos ficam em `feed_lines`, em `game.py`.
 
-**Pasta dos vídeos:** dentro da escolhida, cada jogador tem uma pasta com o nome dele, criada na primeira gravação. Os vídeos vão para
-a do jogador que fez a jogada, mesmo quando a câmera mostra a vítima; as transições, para a do jogador da jogada de saída. Se já
+**Pasta dos vídeos:** dentro da escolhida, os vídeos ficam separados por jogador, mapa e jogada. As pastas são criadas na primeira gravação:
+
+```
+Haycan/
+  Dust II/
+    Round 14 (25-12-2026)/     o POV e o fake POV ficam aqui
+      Campaths/
+      Transições/
+      Fake POVs inimigos/
+```
+
+A data é a do download da demo: separa o mesmo round de duas partidas no mesmo mapa. O jogador é o que fez a jogada, mesmo quando a
+câmera mostra a vítima; as transições ficam na jogada de saída. Se já
 houver um vídeo com o mesmo nome, o novo ganha `(2)`. Nomes sem nenhuma letra ou número comum ficam na pasta `jogador`.
 
 **Mover todos os vídeos para outra pasta** (em **Opções > Vídeo**): escolha a pasta nova; os vídeos do programa vão para lá, com os

@@ -1,10 +1,12 @@
-"""Organiza os vídeos gravados pelo programa: a pasta de cada jogador e a mudança para outra pasta."""
+"""Organiza os vídeos gravados pelo programa: a pasta de cada um (jogador, mapa e jogada) e a mudança para outra pasta."""
 import errno
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 
+import demos
 import povs
 
 # as versões antigas separavam os vídeos por sessão
@@ -15,6 +17,10 @@ OWN = re.compile(r"R\d+_.+_\d+_(matou|morreu|granada|pegouC4|plantou|defusou|spr
 PLAYER = re.compile(r"R\d+_(.+)_\d+_(?:matou|morreu|granada|pegouC4|plantou|defusou|spray|scope)_.+"
                     r"|.+?_R\d+_(.+?)__.+_R\d+_.+", re.I)
 RESERVED = re.compile(r"con|prn|aux|nul|com\d|lpt\d", re.I)  # o Windows não aceita pastas com esses nomes
+TRANSITION = re.compile(r"(.+?)_R(\d+)_.+__.+_R\d+_.+", re.I)
+# pelo fim do nome: os POVs ficam soltos na pasta da jogada; o que não for nenhum destes é campath
+KINDS = ((re.compile(r".+_morreu_.+_FakePOV( \(\d+\))?", re.I), "Fake POVs inimigos"),
+         (re.compile(r".+_(Fake)?POV( \(\d+\))?", re.I), ""))
 PART = ".parte"  # cópia ainda não terminada
 
 
@@ -25,6 +31,20 @@ def player_folder(name):
     return player + "_" if RESERVED.fullmatch(player) else player
 
 
+def place(name, demo):
+    """A pasta do vídeo com esse nome (sem .mp4), dentro da pasta dos vídeos: jogador, mapa, jogada e, se precisar, tipo.
+
+    `demo` é o demos.DemoFile de onde ele saiu; numa transição, o da jogada de saída. A data dela separa o mesmo round
+    de duas partidas no mesmo mapa.
+    """
+    trans = None if re.match(r"R\d+_", name) else TRANSITION.fullmatch(name)
+    kind = "Transições" if trans else next((folder for look, folder in KINDS if look.fullmatch(name)), "Campaths")
+    title = re.sub(r'[<>:"/\\|?*]', "", demo.title).strip(" .") or "Mapa desconhecido"
+    number = int(trans[2] if trans else re.match(r"R(\d+)_", name)[1])
+    play = f"Round {number:02d} ({time.strftime('%d-%m-%Y', time.localtime(demo.downloaded))})"
+    return Path(player_folder(name), title, play, kind)
+
+
 def videos(folder):
     """Os vídeos do programa na pasta: os das pastas de jogador e de sessão, os soltos com o nome que ele dá e os da aba POVs."""
     found = {p for p in folder.glob("*.mp4") if OWN.fullmatch(p.stem)}
@@ -32,7 +52,8 @@ def videos(folder):
         if sub.is_dir() and SESSION.fullmatch(sub.name):
             found |= {p for p in sub.rglob("*.mp4") if not any(x.startswith("_gravando_") for x in p.parts)}
         elif sub.is_dir():
-            found |= {p for p in sub.glob("*.mp4") if OWN.fullmatch(p.stem) and player_folder(p.stem).lower() == sub.name.lower()}
+            found |= {p for p in sub.rglob("*.mp4") if OWN.fullmatch(p.stem) and player_folder(p.stem).lower() == sub.name.lower()
+                      and not any(x.startswith("_gravando_") for x in p.parts)}
     found |= {v.path for v in povs.find(folder)}
     return sorted(p for p in found if p.is_file())
 
@@ -63,7 +84,7 @@ def move(source, target):
 
 
 def tidy(folder, sources):
-    """Apaga as pastas de jogador e de sessão que ficaram vazias."""
+    """Apaga as pastas do programa que ficaram vazias."""
     for parent in sorted({p.parent for p in sources}, key=lambda p: -len(p.parts)):
         while parent != folder and folder in parent.parents:
             try:
