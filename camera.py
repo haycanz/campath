@@ -701,6 +701,41 @@ def _enemy_clips(demo, hl):
     return out
 
 
+def all_moments(demo, player, steamid, joined):
+    """O fake POV de todas as kills e mortes do jogador na demo: um clipe por round ou, com `joined`, um só com tudo.
+
+    Devolve [(round, clipe)]; no clipe único, o round é None. As mortes contam mesmo sem alguém para levar a kill (queda, bomba);
+    quem sai do servidor depois do fim da partida também "morre", e isso fica de fora.
+    """
+    track, rounds = demo.tracks[steamid], {}
+    known = [k for ks in demo.kills_by_round.values() for k in ks if steamid in (k.attacker_id, k.victim_id)]
+    for tick in {k.tick for k in known} | {t for t, weapon, _ in demo.deaths.get(steamid, ())
+                                         if weapon != "world" or t <= demo.match_end}:
+        number = demo.round_at(tick)
+        if number is not None:
+            rounds.setdefault(number, []).append(tick)
+
+    def clip(start, end, kills, parts=()):
+        return Campath(FAKE_POV, KILLER, player, start, end, *[np.zeros(0)] * 4, kills, slot=track.slot, steamid=steamid,
+                       parts=list(parts))
+
+    def join(parts):
+        return parts[0] if len(parts) == 1 else clip(parts[0].start_tick, parts[-1].end_tick, [k for p in parts for k in p.kills], parts)
+    out = []
+    for number, ticks in sorted(rounds.items()):
+        groups = []
+        for t in sorted(ticks):
+            if groups and t - groups[-1][-1] <= MAX_GAP * TICKRATE:
+                groups[-1].append(t)
+            else:
+                groups.append([t])
+        out.append((number, [clip(max(demo.round_start[number], int(g[0] - PRE * TICKRATE)), int(g[-1] + POV_POST * TICKRATE),
+                                  [k for k in known if g[0] <= k.tick <= g[-1]]) for g in groups]))
+    if joined:
+        return [(None, join([p for _, parts in out for p in parts]))] if out else []
+    return [(number, join(parts)) for number, parts in out]
+
+
 def whole_demo(demo, player, steamid):
     """A demo inteira no fake POV desse jogador, só para assistir. Começa no fim do primeiro freeze time (tocar um clipe
     vai para 1 s antes do começo dele) e o fim fica além do último tick: nada a pausa no meio."""

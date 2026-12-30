@@ -22,6 +22,16 @@ pede administrador e não mexe no que já está instalado. Sem internet, aparece
 lado do menu. O CS2 recarrega a demo e a toca do começo como se ele a tivesse gravado, com a barra do jogo para pausar e pular, e com o som do jogo. Os freeze times são cortados. É só
 para assistir: nada é gravado.
 
+**Todas as kills e mortes no Fake POV:** marque um jogador no menu (ou selecione uma jogada dele) e clique em **Gravar todas as kills e
+mortes no Fake POV**. Escolha entre um vídeo só, com a demo toda, ou um por round; a gravação começa em seguida. Cada trecho vai de 3 s antes a 1 s
+depois, e o que acontece com até 8 s de diferença fica no mesmo trecho (`PRE`, `POV_POST` e `MAX_GAP` em `camera.py`). Entram também
+as mortes por queda, bomba e fogo amigo. No vídeo único, parar a gravação no meio descarta tudo; em um por round, os prontos ficam.
+
+**Tela do fake POV:** tudo que é fake POV, para assistir ou gravar, abre o CS2 em tela cheia, 1280x960 a 240 Hz (`FAKE_SCREEN` em `game.py`), seja
+qual for a resolução da aba Gráficos. O resto continua em janela, então o CS2 é reaberto ao passar de um para o outro; ao gravar uma lista
+misturada, os fake POVs ficam por último, para isso acontecer uma vez só. Com só fake POVs marcados no passo 2, a demo já abre assim.
+Em tela cheia, o CS2 se minimiza se você mudar de janela: não faça isso durante a gravação.
+
 Ao lado do estilo há um mini player com a prévia dele; **Ver todos** abre a prévia de todos lado a lado.
 
 A aba **POVS** mostra os fake POVs gravados que estão na pasta dos vídeos (e nas pastas dentro dela): os `.mp4` com `FakePOV` no
@@ -202,6 +212,7 @@ Haycan/
       Campaths/
       Transições/
       Fake POVs inimigos/
+    Kills e mortes (25-12-2026)/     todas as kills e mortes da demo
 ```
 
 A data é a do download da demo: separa o mesmo round de duas partidas no mesmo mapa. O jogador é o que fez a jogada, mesmo quando a
@@ -226,7 +237,7 @@ real do mapa, só usa posições em espaço aberto e confere o trajeto final tic
 
 - Mudou alguma opção de câmera? Clique em **Criar e assistir** de novo.
 - Os vídeos saem em MP4 (H.264) com som, um por campath, na ordem da lista. Vídeos existentes não são sobrescritos.
-- O tamanho do vídeo é o da janela do CS2 ("Tela"), definido na aba Gráficos quando o jogo abre.
+- O tamanho do vídeo é o da janela do CS2, definido na aba Gráficos quando o jogo abre; no fake POV é sempre 1280x960.
 - Kills com mais de 8 s de distância viram campaths separados (menos no POV, que é sempre um clipe só).
 - Os campaths ficam em `campaths/<demo>/` e abrem no HLAE com `mirv_campath load "caminho"`.
 - Distância, zoom e margens de tempo: constantes no começo de `camera.py`.
@@ -309,6 +320,7 @@ Os vídeos são de CS:GO. As transcrições estão em `docs/` (legenda automáti
 - O CS2 aberto pelo programa fica mudo no mixer do Windows, menos na **Demo inteira no Fake POV**; os vídeos saem com som. O som volta quando o jogo ou o
   programa fecha. Se o programa travar com o CS2 mudo, o som volta no fim da próxima sessão do programa,
   ou reative-o no Mixer de volume do Windows.
+- Ao fechar o programa, o CS2 aberto por ele fecha junto. O que você abriu pela Steam não é tocado.
 - O CS2 abre com `-insecure`: não dá para jogar online nessa sessão. Feche e abra pela Steam para jogar.
 - O programa controla o jogo pela porta 29731 (`-netconport`), que o CS2 abre sem senha para a rede inteira.
   Em rede pública, bloqueie essa porta no firewall.

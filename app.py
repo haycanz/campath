@@ -109,6 +109,7 @@ class App(ctk.CTk):
         self.sessions = {}  # caminho -> estado das duas últimas demos abertas, para voltar sem ler de novo; ver switch_demo
         self.transition = None     # (transição, arquivos, sides) depois de criada
         self.busy = False
+        self.worker = None  # a tarefa em segundo plano; ver run
         self.cancel = threading.Event()
         self.jobs = queue.Queue()
         self.cfg = self.load_config()
@@ -807,6 +808,8 @@ class App(ctk.CTk):
         self.player.pack(side="left")
         self.whole_btn = self._button(row, "▶  Demo inteira no Fake POV", self.play_whole, width=210)
         self.whole_btn.pack(side="right")
+        self.moments_btn = self._button(card, "●  Gravar todas as kills e mortes no Fake POV", self.moments_menu, height=28)
+        self.moments_btn.pack(fill="x", padx=14, pady=(0, 8))
         self.table = self._table(card, 6, round=("Round", 60), player=("Jogador", 170), kills=("Kills", 50),
                                  detail=("Armas e ações", 300))
         self.table.heading("kills", command=lambda: self.sort_rounds(not self.by_kills))
@@ -1341,7 +1344,8 @@ class App(ctk.CTk):
         self.light = ctk.CTkSlider(row, from_=0, to=150, number_of_steps=150, width=130, progress_color=BLUE,
                                    fg_color=LINE, button_color=ACCENT, button_hover_color="#ffffff", command=light)
         self.light.pack(side="right")
-        ctk.CTkLabel(box, text="Vale só para o CS2 aberto por este programa. O seu CS2 da Steam não muda.",
+        ctk.CTkLabel(box, text="Vale só para o CS2 aberto por este programa. O seu CS2 da Steam não muda.\n"
+                               "O fake POV abre sempre em 1280x960, 240 Hz, tela cheia.",
                      text_color=MUTED, font=(FONT, 11), justify="left", wraplength=340).pack(anchor="w", padx=10, pady=(6, 0))
         self.show_graphics(*graphics.mine(game.user_cfg()))
         if c["graphics"]:
@@ -1380,11 +1384,12 @@ class App(ctk.CTk):
             self.hide_options()
             return
         demo, hide, size, look = self.play_options()
+        fake = self.only_fake()
 
         def work():
             self.log("Fechando o CS2 para aplicar os gráficos...")
             self.game.quit()
-            self._ensure_game(demo, hide, size, look)
+            self._ensure_game(demo, hide, size, look, fake=fake)
         self.hide_options()
         self.run(work, lambda _: self.status.set("Pronto. O CS2 abriu com os gráficos escolhidos."))
 
@@ -1998,7 +2003,7 @@ class App(ctk.CTk):
         self.fps_trans = rate("Transições", c["fps_trans"])
         ctk.CTkLabel(card, text="O campath que entra no POV é um vídeo só e usa o FPS dos campaths.\n"
                                 "Acima de 120 FPS a gravação demora mais e o arquivo cresce; serve para câmera lenta.\n"
-                                "O tamanho do vídeo é a resolução da aba Gráficos.",
+                                "O tamanho do vídeo é a resolução da aba Gráficos; no fake POV, 1280x960.",
                      text_color=MUTED, font=(FONT, 12), justify="left", wraplength=360).pack(anchor="w", padx=14, pady=12)
 
     def _feed_page(self, card):
@@ -2364,13 +2369,13 @@ class App(ctk.CTk):
             return
         self.cancel.set()
         self.save_config()
-        if self.game and not self.busy:
-            try:
-                self.game.restore()
-            except game.GameError:
-                pass  # o jogo já foi fechado
+        for win in (self, self.opening.win):  # some na hora; o CS2 leva alguns segundos para fechar
+            win.withdraw()
+        self.update()
         if self.game:
-            self.game.mute.stop()
+            self.game.close()
+            if self.worker and self.worker.is_alive():  # sem o jogo, a gravação para e apaga os arquivos temporários
+                self.worker.join(5)
         self.destroy()
 
     # ---- trabalho em segundo plano --------------------------------------
@@ -2388,7 +2393,8 @@ class App(ctk.CTk):
                 if not isinstance(e, (game.GameError, mapgeo.MapError, ValueError)):
                     traceback.print_exc()
                 self.jobs.put(lambda e=e: self.finish(failed or self.fail, e))
-        threading.Thread(target=target, daemon=True).start()
+        self.worker = threading.Thread(target=target, daemon=True)
+        self.worker.start()
 
     def finish(self, done, result):
         self.set_busy(False)
@@ -2410,7 +2416,7 @@ class App(ctk.CTk):
 
     def set_busy(self, busy):
         self.busy = busy
-        for b in (self.create_btn, self.add_btn, self.play_btn, self.whole_btn, self.rec_btn, self.rec_all_btn, self.apply_btn, self.move_btn):
+        for b in (self.create_btn, self.add_btn, self.play_btn, self.whole_btn, self.moments_btn, self.rec_btn, self.rec_all_btn, self.apply_btn, self.move_btn):
             b.configure(state="disabled" if busy else "normal")
         self.trans_buttons()
         self.show_adjust(self.adjust_note.cget("text"), self.adjust_note.cget("text_color"))
@@ -2518,7 +2524,7 @@ class App(ctk.CTk):
         self.clear_demo()
         hide = bool(self.hide_hud.get())
         width, height = map(int, self.screen_size.get().split("x"))
-        look = self.look()
+        look, fake = self.look(), self.only_fake()
         # a janela principal dá lugar à de carregamento e volta quando tudo estiver pronto
         choosing = self.for_transition or self.trans_win.state() == "normal"
         self.demo_error = ""
@@ -2541,7 +2547,7 @@ class App(ctk.CTk):
             if self.game is None:
                 self.game = game.Game(self.hlae, cs2)
             self.step(0.75, "Abrindo o CS2...")
-            self.game.launch(width, height, look, log=self.log)
+            self.game.launch(*self.screen((width, height), fake), look, log=self.log)
             self.step(0.98, "Carregando a demo no CS2...")
             self.game.play_demo(path, hide)
             return demo, geo
@@ -2594,8 +2600,15 @@ class App(ctk.CTk):
     def short(name):
         return name if len(name) <= 30 else name[:14] + "…" + name[-14:]
 
+    def demo_players(self):
+        """{steamid: nome} de quem matou, morreu ou fez alguma ação na demo."""
+        found = {a.steamid: a.player for a in self.demo.actions}
+        for k in (k for kills in self.demo.kills_by_round.values() for k in kills):
+            found |= {k.victim_id: k.victim, k.attacker_id: k.attacker}
+        return {steamid: name for steamid, name in found.items() if steamid in self.demo.tracks}
+
     def refresh_players(self):
-        names = {h.player for h in self.highlights} | {a.player for a in self.demo.actions}
+        names = set(self.demo_players().values())
         self.close_players()
         self.player_names = sorted(names, key=str.lower)
         self.players &= names
@@ -2749,17 +2762,30 @@ class App(ctk.CTk):
         self.show_adjust()
 
     # ---- passo 3: assistir e gravar ----------------------------------------
-    def _ensure_game(self, demo, hide, size, look, clip=None, again=False):
-        """Deixa a demo carregada; com `clip`, já do jeito que ele precisa (o fake POV é escolhido na carga).
-        `again` carrega mesmo que ela já esteja aberta."""
-        other = not self.game.connect() or self.game.demo_path != Path(demo.path).resolve()
+    def _ensure_game(self, demo, hide, size, look, clip=None, again=False, front=True, fake=False):
+        """Deixa a demo carregada; com `clip`, já do jeito que ele precisa (o fake POV é escolhido na carga e tem a própria tela).
+        `again` carrega mesmo que ela já esteja aberta; `front` traz o jogo para a frente se ele estiver em tela cheia.
+        Sem `clip`, `fake` diz se é para abrir na tela do fake POV."""
+        fake = bool(self.game.fake_pov_of(clip)) if clip else fake
+        other = not self.game.connect() or self.game.demo_path != Path(demo.path).resolve() or self.game.full != fake
         if other:
-            self.game.launch(*size, look, log=self.log)
+            self.game.launch(*self.screen(size, fake), look, log=self.log)
         if other or again:
             self.log("Carregando a demo no CS2...")
             self.game.play_demo(demo.path, hide, self.game.fake_pov_of(clip) if clip else "")
+        if fake and (front or other):
+            self.game.show()
         self.game.match_end, self.game.feed = demo.match_end, self.feed
         self.game.plants = [a.end for a in demo.actions if a.kind == PLANT]
+
+    @staticmethod
+    def screen(size, fake):
+        """(largura, altura, Hz) para abrir o CS2; Hz 0 é em janela."""
+        return game.FAKE_SCREEN if fake else (*size, 0)
+
+    def only_fake(self):
+        """Só fake POVs marcados no passo 2: o CS2 já abre na tela deles, em vez de reabrir ao assistir."""
+        return bool(self.with_fake.get() or self.with_enemies.get()) and not (self.with_campaths.get() or self.with_pov.get())
 
     def play_options(self):
         return (self.demo, bool(self.hide_hud.get()), tuple(map(int, self.screen_size.get().split("x"))), self.look())
@@ -2786,21 +2812,51 @@ class App(ctk.CTk):
         if h:
             return h.player, h.steamid
         if len(self.players) == 1:
-            return next(((x.player, x.steamid) for x in (*self.highlights, *self.demo.actions) if x.player in self.players), None)
+            return next(((name, steamid) for steamid, name in self.demo_players().items() if name in self.players), None)
 
-    def play_whole(self):
-        """Toca a demo do começo ao fim no fake POV do jogador escolhido, com a barra do jogo para pausar e pular."""
+    def fake_player(self):
+        """Como chosen_player, para o fake POV; se não der, avisa o motivo e devolve None."""
         if self.busy:
-            return
+            return None
         chosen = self.chosen_player() if self.demo and self.geo else None
         if not chosen:
             self.status.set("Marque um jogador no menu ou selecione uma jogada dele na lista.")
+        elif chosen[1] not in self.demo.tracks or chosen[1] == "0":
+            self.status.set(f"{chosen[0]} é um bot: o fake POV só funciona com jogadores.")
+        else:
+            return chosen
+        return None
+
+    def moments_menu(self):
+        """Pergunta se as kills e mortes do jogador escolhido saem num vídeo só ou em um por round."""
+        chosen = self.fake_player()
+        if not chosen:
+            return
+        player, steamid = chosen
+        rounds, whole = (camera.all_moments(self.demo, player, steamid, joined) for joined in (False, True))
+        if not rounds:
+            self.status.set(f"{player} não matou nem morreu nesta demo.")
+            return
+        length = round(whole[0][1].seconds)
+        menu = self.moments_popup = Menu(self, tearoff=False, bg=FIELD, fg=TEXT, activebackground=BLUE, activeforeground="#ffffff",
+                                         font=(FONT, 10), borderwidth=0, activeborderwidth=4)
+        for text, clips in ((f"{player}: um vídeo só, de {length // 60}:{length % 60:02d}", whole),
+                            (f"{player}: um vídeo por round ({len(rounds)})", rounds)):
+            menu.add_command(label=text, command=lambda clips=clips: self.record_moments(clips))
+        menu.tk_popup(self.moments_btn.winfo_rootx(), self.moments_btn.winfo_rooty() + self.moments_btn.winfo_height())
+
+    def record_moments(self, clips):
+        """Grava os clipes de camera.all_moments, sem mexer na lista de clipes."""
+        self.record_clips([(clip, Path(f"{'Demo' if number is None else f'R{number:02d}'}_{safe_name(clip.player)}_kills_e_mortes_FakePOV.xml"), None)
+                           for number, clip in clips])
+
+    def play_whole(self):
+        """Toca a demo do começo ao fim no fake POV do jogador escolhido, com a barra do jogo para pausar e pular."""
+        chosen = self.fake_player()
+        if not chosen:
             return
         player, steamid = chosen
         demo, _, size, look = self.play_options()
-        if steamid not in demo.tracks or steamid == "0":
-            self.status.set(f"{player} é um bot: o fake POV só funciona com jogadores.")
-            return
         clip, aim = camera.whole_demo(demo, player, steamid), self.aim.get()
 
         def work():
@@ -2910,6 +2966,14 @@ class App(ctk.CTk):
         if not chosen:
             self.status.set("Crie os clipes primeiro.")
             return
+        self.record_clips(chosen)
+
+    def record_clips(self, chosen):
+        """Grava estes (clipe, arquivo, FOV) na pasta dos vídeos."""
+        if self.busy:
+            return
+        # o fake POV reabre o CS2 em tela cheia: ficando no fim, isso acontece uma vez só
+        chosen = sorted(chosen, key=lambda c: c[0].style == camera.FAKE_POV)
         folder = self.video_folder()
         if not folder:
             self.status.set("Escolha a pasta dos vídeos em Mais opções, aba Vídeo.")
@@ -2927,13 +2991,18 @@ class App(ctk.CTk):
 
         def work():
             self.make_folder(folder)
-            self._ensure_game(demo, hide, size, look, chosen[0][0])
             saved = []
             for i, (clip, file, _) in enumerate(chosen, 1):
-                self.log(f"Gravando {i} de {len(chosen)}: {clip.player}. Não minimize o CS2.")
+                self._ensure_game(demo, hide, size, look, clip, front=i == 1)
+                if self.cancel.is_set():  # pediram para parar enquanto o CS2 abria
+                    return saved, True
+
+                def step(part=0, parts=0, head=f"Gravando {i} de {len(chosen)}: {clip.player}"):
+                    self.log(head + (f", trecho {part} de {parts}" if parts else "") + ". Não minimize o CS2.")
+                step()
                 out = self.video_path(folder, file.stem, demo)
                 demo.time_offset, ok = self.game.record_campath(
-                    clip, file, demo.time_offset, out, fps_pov if clip.pov_only else fps, hide, self.cancel, aim)
+                    clip, file, demo.time_offset, out, fps_pov if clip.pov_only else fps, hide, self.cancel, aim, step=step)
                 if ok and clip.style == camera.FAKE_POV:
                     self.jobs.put(lambda out=out, clip=clip: link(out, clip))
                 if not ok or self.cancel.is_set():

@@ -91,8 +91,20 @@ def preset_of(choice):
     return next((name for name, values in PRESETS.items() if values == choice), CUSTOM)
 
 
-def prepare(cfg_dir, chosen, width, height):
-    """Refaz a cópia do perfil. `chosen` são as opções da aba Gráficos, ou None para usar as do usuário."""
+def refresh_rate(text, hertz):
+    """(numerador, denominador) dessa taxa. O monitor pode anunciar 239,999 Hz: se o CS2 do usuário já a usa, vale a dele."""
+    try:
+        own = int(_value(text, "setting.refreshrate_numerator")), int(_value(text, "setting.refreshrate_denominator"))
+        if round(own[0] / own[1]) == hertz:
+            return own
+    except (TypeError, ValueError, ZeroDivisionError):
+        pass
+    return hertz * 1000, 1000
+
+
+def prepare(cfg_dir, chosen, width, height, hertz=0):
+    """Refaz a cópia do perfil. `chosen` são as opções da aba Gráficos, ou None para usar as do usuário.
+    Com `hertz`, o jogo abre em tela cheia nessa taxa; sem, em janela."""
     target = PROFILE / "cfg"
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True, exist_ok=True)
@@ -106,6 +118,9 @@ def prepare(cfg_dir, chosen, width, height):
         sets.update(OPTIONS[option][name])
     video = target / "cs2_video.txt"
     text = _read(video)
+    if hertz:
+        top, bottom = refresh_rate(text, hertz)
+        sets.update({"fullscreen": 1, "nowindowborder": 0, "refreshrate_numerator": top, "refreshrate_denominator": bottom})
     if "{" not in text:  # o usuário nunca abriu o CS2 nesta conta: o jogo cria o resto
         text = '"video.cfg"\n{\n}\n'
     for key, value in sets.items():

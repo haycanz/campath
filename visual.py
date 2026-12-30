@@ -654,6 +654,9 @@ class Card(tk.Canvas):
         self._over(False)
 
 
+DIED = "Morreu para "  # começo do nome nas marcas em que quem morreu foi o próprio jogador do vídeo
+
+
 class Timeline(tk.Canvas):
     """Barra de tempo de um vídeo, com uma mira em cada kill. Clicar ou arrastar chama `go(segundos)`."""
     HEIGHT, ICON, BEFORE = 50, 20, 2.0  # BEFORE: clicar numa mira começa estes segundos antes da kill
@@ -679,7 +682,7 @@ class Timeline(tk.Canvas):
         self.draw() if moved else self._move()
 
     def show(self, marks):
-        """`marks`: [(segundos, nome de quem morreu)]."""
+        """`marks`: [(segundos, nome de quem morreu, ou DIED e quem o matou)]."""
         self.marks = sorted(marks)
         self.draw()
 
@@ -713,7 +716,7 @@ class Timeline(tk.Canvas):
         if self.over is not None and self.over < len(self.spots):
             when, victim = self.marks[self.over]
             text = self.create_text(self.spots[self.over], 0, anchor="n", fill="#ffffff", font=(FONT, -round(11 * k), "bold"),
-                                    text=f"Matou {victim}  {int(when) // 60}:{int(when) % 60:02d}")
+                                    text=f"{victim if victim.startswith(DIED) else 'Matou ' + victim}  {int(when) // 60}:{int(when) % 60:02d}")
             left, _, right, _ = self.bbox(text)
             self.move(text, max(0, 2 - left) - max(0, right + 2 - self.winfo_width()), 0)
         self.create_oval(0, 0, 0, 0, fill=TEXT, width=0, tags="knob")

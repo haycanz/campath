@@ -27,7 +27,8 @@ PART = ".parte"  # cópia ainda não terminada
 def player_folder(name):
     """Pasta do vídeo com esse nome (sem .mp4): a do jogador da jogada; numa transição, o da jogada de saída."""
     found = PLAYER.fullmatch(name)
-    player = found and (found[1] or found[2]) or "jogador"
+    every = povs.MOMENTS.fullmatch(name)
+    player = every[2] if every else found and (found[1] or found[2]) or "jogador"
     return player + "_" if RESERVED.fullmatch(player) else player
 
 
@@ -37,22 +38,26 @@ def place(name, demo):
     `demo` é o demos.DemoFile de onde ele saiu; numa transição, o da jogada de saída. A data dela separa o mesmo round
     de duas partidas no mesmo mapa.
     """
+    title = re.sub(r'[<>:"/\\|?*]', "", demo.title).strip(" .") or "Mapa desconhecido"
+    day = time.strftime("%d-%m-%Y", time.localtime(demo.downloaded))
+    if povs.MOMENTS.fullmatch(name):  # os da demo toda ficam juntos, e não um em cada pasta de round
+        return Path(player_folder(name), title, f"Kills e mortes ({day})")
     trans = None if re.match(r"R\d+_", name) else TRANSITION.fullmatch(name)
     kind = "Transições" if trans else next((folder for look, folder in KINDS if look.fullmatch(name)), "Campaths")
-    title = re.sub(r'[<>:"/\\|?*]', "", demo.title).strip(" .") or "Mapa desconhecido"
     number = int(trans[2] if trans else re.match(r"R(\d+)_", name)[1])
-    play = f"Round {number:02d} ({time.strftime('%d-%m-%Y', time.localtime(demo.downloaded))})"
+    play = f"Round {number:02d} ({day})"
     return Path(player_folder(name), title, play, kind)
 
 
 def videos(folder):
     """Os vídeos do programa na pasta: os das pastas de jogador e de sessão, os soltos com o nome que ele dá e os da aba POVs."""
-    found = {p for p in folder.glob("*.mp4") if OWN.fullmatch(p.stem)}
+    own = lambda p: OWN.fullmatch(p.stem) or povs.MOMENTS.fullmatch(p.stem)
+    found = {p for p in folder.glob("*.mp4") if own(p)}
     for sub in folder.iterdir():
         if sub.is_dir() and SESSION.fullmatch(sub.name):
             found |= {p for p in sub.rglob("*.mp4") if not any(x.startswith("_gravando_") for x in p.parts)}
         elif sub.is_dir():
-            found |= {p for p in sub.rglob("*.mp4") if OWN.fullmatch(p.stem) and player_folder(p.stem).lower() == sub.name.lower()
+            found |= {p for p in sub.rglob("*.mp4") if own(p) and player_folder(p.stem).lower() == sub.name.lower()
                       and not any(x.startswith("_gravando_") for x in p.parts)}
     found |= {v.path for v in povs.find(folder)}
     return sorted(p for p in found if p.is_file())

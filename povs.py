@@ -10,10 +10,13 @@ from pathlib import Path
 import camera
 import demos
 from demo import TICKRATE, Demo
+from visual import DIED
 
 PHOTOS = demos.PHOTOS / "povs"
 NAME = re.compile(r"R(\d+)_(.+)_\d+_matou_\2_FakePOV", re.I)  # como app.py nomeia os vídeos
 ENEMY = re.compile(r"R(\d+)_(.+)_\d+_morreu_(.+)_FakePOV", re.I)  # a tela de um inimigo morto na jogada
+
+MOMENTS = re.compile(r"(?:R(\d+)|Demo)_(.+)_kills_e_mortes_FakePOV(?: \(\d+\))?", re.I)  # todas as kills e mortes; ver App.record_all
 
 
 @dataclass(frozen=True)
@@ -24,12 +27,18 @@ class PovFile:
 
     @property
     def title(self):
+        every = MOMENTS.fullmatch(self.path.stem)
+        if every:
+            return f"{every[2]} (kills e mortes)"
         found = NAME.match(self.path.stem)
         enemy = ENEMY.match(self.path.stem)
         return found[2] if found else f"{enemy[3]} (inimigo)" if enemy else self.path.stem
 
     @property
     def round(self):
+        every = MOMENTS.fullmatch(self.path.stem)
+        if every:
+            return f"Round {int(every[1])}" if every[1] else "Demo inteira"
         found = NAME.match(self.path.stem) or ENEMY.match(self.path.stem)
         return f"Round {int(found[1])}" if found else ""
 
@@ -69,10 +78,14 @@ def demo_of(video, campaths):
 
 
 def kills_of(clip):
-    """[[segundo do vídeo, quem morreu]] de um clipe em primeira pessoa; os trechos cortados não contam."""
+    """[[segundo do vídeo, quem morreu]] de um clipe em primeira pessoa; os trechos cortados não contam.
+
+    Na morte do próprio jogador, o nome é o de quem o matou, depois de DIED.
+    """
+    mine = lambda k: clip.role == camera.KILLER and k.victim_id == clip.steamid
     out, before = [], 0.0
     for part in clip.parts or [clip]:
-        out += [[round(before + (k.tick - part.start_tick) / TICKRATE, 2), k.victim] for k in part.kills]
+        out += [[round(before + (k.tick - part.start_tick) / TICKRATE, 2), DIED + k.attacker if mine(k) else k.victim] for k in part.kills]
         before += part.seconds
     return out
 

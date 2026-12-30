@@ -1,4 +1,5 @@
 """Abre o CS2 pelo HLAE e manda comandos para o console do jogo (netcon)."""
+import ctypes
 import re
 import shutil
 import socket
@@ -7,9 +8,11 @@ import tempfile
 import threading
 import time
 import winreg
+from ctypes import wintypes
 from pathlib import Path
 
 import numpy as np
+import psutil
 
 import graphics
 from camera import FAKE_POV
@@ -17,6 +20,7 @@ from demo import TICKRATE
 from sound import Mute
 
 PORT = 29731
+FAKE_SCREEN = 1280, 960, 240  # largura, altura e Hz do CS2 em tudo que é fake POV, sempre em tela cheia
 BLUR_FPS = 960    # quadros por segundo gravados nas transições; com menos, o borrão mostra cópias da imagem
 SOFT_FPS = 240     # o mesmo nos clipes que entram no POV
 SOFT = 0.05        # segundos da fusão entre o corpo do jogador e a visão dele
@@ -187,6 +191,40 @@ def is_running(name):
     out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"], capture_output=True, text=True,
                          errors="replace", creationflags=subprocess.CREATE_NO_WINDOW).stdout
     return name.lower() in out.lower()
+
+
+def own_games():
+    """Os processos do CS2 abertos por este programa, reconhecidos pela porta na linha de comando."""
+    found = []
+    for process in psutil.process_iter(["name"]):
+        try:
+            if (process.info["name"] or "").lower() == "cs2.exe" and str(PORT) in process.cmdline():
+                found.append(process)
+        except psutil.Error:  # fechou agora, ou é de outro usuário
+            pass
+    return found
+
+
+def window_of(name):
+    """A janela visível desse programa; None se não houver."""
+    user, kernel, found = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), []
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, wintypes.LPDWORD
+    kernel.CloseHandle.argtypes = wintypes.HANDLE,
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(pid))
+        process = user.IsWindowVisible(wintypes.HWND(window)) and kernel.OpenProcess(0x1000, False, pid)  # só consulta
+        if process:
+            text, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            if kernel.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(size)) and Path(text.value).name.lower() == name:
+                found.append(window)
+            kernel.CloseHandle(process)
+        return not found
+    user.EnumWindows(look, 0)
+    return found[0] if found else None
 
 
 FLAGS = dict(capture_output=True, text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
@@ -445,19 +483,35 @@ class Game:
         self.match_end = 1 << 30  # fim da partida nessa demo (Demo.match_end); quem abre a demo informa
         self.plants = []         # ticks em que a bomba foi armada nessa demo; quem abre a demo informa
         self.spoiled = False     # a demo já passou do fim da partida?
-        self.opened = None       # (largura, altura, gráficos) com que o CS2 foi aberto por esta sessão
+        self.opened = None       # (largura, altura, gráficos, Hz) com que o CS2 foi aberto por esta sessão
         self.mute = Mute(lambda: is_running("cs2.exe"))
 
     # ---- inicialização -------------------------------------------------
-    def launch(self, width=1920, height=1080, look=None, log=print):
-        """`look` são os gráficos escolhidos: (opções, brilho em %, contraste); None usa os do CS2 do usuário."""
-        wanted = (width, height, look)
+    @property
+    def full(self):
+        """O CS2 está aberto em tela cheia, do jeito do fake POV?"""
+        return bool(self.opened and self.opened[3])
+
+    def show(self):
+        """Traz o CS2 para a frente. Em tela cheia ele se minimiza ao perder o foco, e minimizado não grava."""
+        window = window_of("cs2.exe")
+        if window:
+            user = ctypes.WinDLL("user32")
+            if user.IsIconic(wintypes.HWND(window)):
+                user.ShowWindow(wintypes.HWND(window), 9)  # SW_RESTORE
+            user.SetForegroundWindow(wintypes.HWND(window))
+
+    def launch(self, width=1920, height=1080, hertz=0, look=None, log=print):
+        """`look` são os gráficos escolhidos: (opções, brilho em %, contraste); None usa os do CS2 do usuário.
+        Com `hertz`, abre em tela cheia nessa taxa; sem, em janela sem borda."""
+        wanted = (width, height, look, hertz)
         if self.connect():
             if self.opened == wanted:
                 self.mute.start()
                 log("CS2 já estava aberto pelo programa; reutilizando.")
                 return
-            log("Reabrindo o CS2 com os gráficos escolhidos...")
+            log(f"Reabrindo o CS2 em tela cheia ({width}x{height}, {hertz} Hz) para o fake POV..." if hertz and not self.full
+                else "Reabrindo o CS2 com os gráficos escolhidos...")
             self.quit()
         if is_running("cs2.exe"):
             raise GameError("O CS2 já está aberto sem o HLAE. Feche o jogo e tente de novo.")
@@ -470,8 +524,9 @@ class Game:
             self._wait_steam()
         # perfil separado e sem nuvem da Steam: nada do que mudar aqui chega às configurações do usuário
         options, light, contrast = look or (None, None, None)
-        profile = graphics.prepare(user_cfg(), options, width, height)
-        cmdline = (f"-steam -insecure -afxDisableSteamStorage +sv_lan 1 -console -novid -sw -noborder -w {width} -h {height} "
+        profile = graphics.prepare(user_cfg(), options, width, height, hertz)
+        window = f"-fullscreen -refresh {hertz}" if hertz else "-sw -noborder"
+        cmdline = (f"-steam -insecure -afxDisableSteamStorage +sv_lan 1 -console -novid {window} -w {width} -h {height} "
                    f"-netconport {PORT} -afxFixNetCon")
         if look:
             cmdline += (f" +r_fullscreen_gamma {graphics.percent_gamma(light):g}"
@@ -817,11 +872,12 @@ class Game:
             raise GameError("O FFmpeg do HLAE não está instalado. Com a internet ligada, feche e abra o programa: ele baixa sozinho.")
         return exe
 
-    def record_campath(self, campath, file, time_offset, video, fps, hide_hud, cancel, aim=DEMO_AIM, raw=False):
-        """Grava o clipe em `video` (MP4 com som). Devolve (time_offset, gravou). `raw` não suaviza a entrada no POV."""
+    def record_campath(self, campath, file, time_offset, video, fps, hide_hud, cancel, aim=DEMO_AIM, raw=False, step=None):
+        """Grava o clipe em `video` (MP4 com som). Devolve (time_offset, gravou). `raw` não suaviza a entrada no POV.
+        `step(trecho, total)` avisa do andamento nos clipes feitos de vários trechos."""
         ffmpeg, video = self.ffmpeg(), Path(video)
         if campath.parts:
-            return self._record_parts(campath, file, time_offset, video, fps, hide_hud, cancel, aim)
+            return self._record_parts(campath, file, time_offset, video, fps, hide_hud, cancel, aim, step)
         # sem interface: captura antes de ela ser desenhada; com HUD, mira ou killfeed: captura a tela pronta
         clean = hide_hud and not campath.pov_only and not campath.killfeed and not self.shows_aim(campath, aim)
         if not clean and not self.bar_hidden:  # a barra da demo sairia no vídeo
@@ -871,12 +927,14 @@ class Game:
                     break
                 time.sleep(0.5)
 
-    def _record_parts(self, campath, file, time_offset, video, fps, hide_hud, cancel, aim):
+    def _record_parts(self, campath, file, time_offset, video, fps, hide_hud, cancel, aim, step=None):
         """Grava cada trecho e junta todos num vídeo só."""
         temp = Path(tempfile.mkdtemp(prefix="_gravando_", dir=video.parent))
         try:
             names = []
             for i, part in enumerate(campath.parts):
+                if step:
+                    step(i + 1, len(campath.parts))
                 names.append(f"parte{i}.mov")
                 time_offset, ok = self.record_campath(part, file, time_offset, temp / names[-1], fps, hide_hud, cancel, aim)
                 if not ok or cancel.is_set():
@@ -962,10 +1020,22 @@ class Game:
                 self.sock = self.demo_path = None
                 raise GameError("A conexão com o CS2 caiu.") from e
 
-    def restore(self):
-        """Deixa o CS2 que continuou aberto com as opções normais ao fechar o programa."""
-        if self.sock and self.originals is not None:
-            self.command(*self._original_lines(SAVED), *feed_lines({}), SHOW_ALERT, "r_csgo_enable_glows 1", "cl_drawhud_force_teamid_overhead 0",
-                         "cl_drawhud 1", "cl_draw_only_deathnotices 0",
-                         "cl_trueview_show_status 2", "mirv_deathmsg filter clear", "mirv_noflash 0", "hidehud 0", "demo_ui_mode 2", "mirv_cmd clear",
-                         "mirv_pov -1", wait=0.3)
+    def close(self):
+        """Fecha o CS2 junto com o programa, mesmo no meio de uma carga ou gravação. O CS2 aberto por fora não é tocado."""
+        if self.lock.acquire(timeout=1):  # ocupado por outro comando: vai direto para o fim do processo
+            try:
+                if self.connect():
+                    self.command("quit", wait=0.5)
+            except GameError:
+                pass  # a conexão cai quando ele fecha
+            finally:
+                self.lock.release()
+            psutil.wait_procs(own_games(), timeout=8)
+        left = own_games()
+        for process in left:
+            try:
+                process.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(left, timeout=5)
+        self.mute.stop()
