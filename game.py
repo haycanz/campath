@@ -106,6 +106,27 @@ mirv.onCViewRenderSetupView = e => {
 };
 mirv.message("corpo pronto\\n");
 }'''
+# Corta os freeze times na demo inteira. Não dá para agendar os saltos com mirv_cmd: ao avançar pela barra, o HLAE executa
+# os comandos de todos os ticks atravessados, e a demo voltaria a um freeze time antigo. Aqui só conta onde ela está agora.
+# Saltar do meio da apresentação dos times (começo e troca de lado) prende a tela nela. Por isso o salto sai um pouco antes
+# de o freeze time começar; quem cai no meio dela pela barra vai para o fim dela, espera acabar e só então salta.
+FREEZE_SCRIPT = '''{
+const FREEZES = %s;
+let asked = 0, goal = 0;
+mirv.onCViewRenderSetupView = () => {
+  const tick = mirv.getDemoTick(), now = Date.now();
+  const f = FREEZES.find(([start, end]) => tick >= start - 32 && tick < end - 16);
+  if (!f) { goal = 0; return; }
+  const [start, end, intro] = f, inside = tick >= start && tick < intro + 16;
+  if (inside && tick >= intro - 24) return;  // a apresentação está acabando
+  const to = inside ? intro - 16 : end - 8;
+  if (to === goal && now - asked < 3000) return;  // o salto já foi pedido
+  asked = now;
+  goal = to;
+  mirv.exec("demo_gototick " + to);
+};
+mirv.message("freeze pronto\\n");
+}'''
 # O aviso "A bomba foi armada" some pela hora da demo: se ela volta no tempo com ele na tela, ele fica preso. Por isso é
 # escondido a cada salto e só reaparece quando a bomba é armada dentro do clipe, que é quando o jogo o refaz.
 HIDE_ALERT = "mirv_panorama panelStyle panelClassName=CSGOHudHintText panelCssClass=high-priority visibility=collapse"
@@ -404,10 +425,16 @@ def alert_schedule(plants, clip):
     return [(p.start_tick - 8, HIDE_ALERT) for p in parts[1:]] + shown
 
 
+def round_schedule(feed, rounds):
+    """Para a demo inteira, em que se salta à vontade pela barra: a cada round, tira o aviso da bomba que ficou preso e repinta o killfeed."""
+    return [(max(1, t), line) for t in sorted(rounds) for line in (HIDE_ALERT, *feed_lines(feed)[2:])]
+
+
 class Game:
     def __init__(self, hlae, cs2):
         self.hlae, self.cs2 = Path(hlae), Path(cs2)
         self.following = True  # pode haver um script de mira no corpo ligado; ver _follow_body
+        self.skipping = False  # o script que corta os freeze times está ligado? ver skip_freezes
         self.sock = None
         self.lock = threading.RLock()
         self.bar_hidden = False  # a demo foi aberta sem a barra de controle?
@@ -546,7 +573,11 @@ class Game:
     def play_demo(self, path, hide_hud=True, fake_pov=""):
         """Carrega a demo. Com `fake_pov` (steamid), ela abre como se esse jogador a tivesse gravado."""
         path, self.demo_path = Path(path).resolve(), None
+        self.mute.loud = False
         self._wait_console()
+        if self.skipping:  # um salto durante a carga trava o CS2
+            self._load_script(NO_SCRIPT)
+            self.skipping = False
         if self.originals is None:
             self._read_originals()
         # a barra da demo só muda quando a demo é carregada
@@ -617,20 +648,33 @@ class Game:
             stop, free = campath.body_free or (campath.end_tick + TICKRATE, 1)
             since = campath.exit_tick + 6 if campath.pov_tick and campath.exit_tick else death - TICKRATE // 4
             code = BODY_SCRIPT % (steamid, max(campath.start_tick, since), stop, free)
+        self._load_script(code, "corpo pronto" if campath.body else None)
+
+    def _load_script(self, code, ready=None):
+        """Troca o script do HLAE. `ready` é o que ele escreve no console ao começar; devolve se escreveu."""
         file = Path(tempfile.gettempdir()).resolve() / "campath_corpo.js"
         file.write_text(code, encoding="utf8")
-        self.command(f'mirv_script_load "{file.as_posix()}"', wait=2 if campath.body else 0.1, until="corpo pronto")
+        out = self.command(f'mirv_script_load "{file.as_posix()}"', wait=2 if ready else 0.1, until=ready)
+        return bool(ready) and ready in out
+
+    def skip_freezes(self, freezes):
+        """Daqui até a próxima carga de demo, salta todo freeze time em que ela entrar, tocando ou pela barra."""
+        self.skipping = True
+        if freezes and not self._load_script(FREEZE_SCRIPT % [list(f) for f in freezes], "freeze pronto"):
+            raise GameError("A demo está tocando, mas o HLAE não ligou o corte dos freeze times.")
 
     def play_campath(self, campath, file, time_offset, hide_hud=True, draw=False, at_ticks=(),
-                      aim=DEMO_AIM):
+                      aim=DEMO_AIM, sound=False):
         """Mesma sequência do tutorial: carregar, ir ao tick inicial, habilitar e dar play.
 
-        `at_ticks` são pares (tick, comando) extras, usados pela gravação.
+        `at_ticks` são pares (tick, comando) extras, usados pela gravação. `sound` deixa ouvir o jogo; ver Mute.
         """
         # depois da tela de fim de partida, voltar a demo não a tira da imagem: só carregando de novo
         # o fake POV também é escolhido na carga
         if self.spoiled or self.fake_pov != self.fake_pov_of(campath):
-            self.play_demo(self.demo_path, self.bar_hidden, self.fake_pov_of(campath))
+            # a demo inteira deixa a barra à mostra: o clipe que vem depois dela volta a escondê-la
+            self.play_demo(self.demo_path, self.bar_hidden or hide_hud, self.fake_pov_of(campath))
+        self.mute.loud = sound
         self.spoiled = campath.end_tick + TICKRATE // 2 >= self.match_end
         self._follow_body(campath)
         if campath.pov_only:

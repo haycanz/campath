@@ -18,6 +18,10 @@ pede administrador e não mexe no que já está instalado. Sem internet, aparece
    marcado só ele. Com Campaths, escolha também o estilo (ou deixe em Automático). Clique em **Criar e assistir**.
 4. Clique em **Gravar todos os clipes**, ou selecione um e use **Gravar só este**.
 
+**Demo inteira no Fake POV:** marque um jogador no menu (ou selecione uma jogada dele) e clique em **Demo inteira no Fake POV**, ao
+lado do menu. O CS2 recarrega a demo e a toca do começo como se ele a tivesse gravado, com a barra do jogo para pausar e pular, e com o som do jogo. Os freeze times são cortados. É só
+para assistir: nada é gravado.
+
 Ao lado do estilo há um mini player com a prévia dele; **Ver todos** abre a prévia de todos lado a lado.
 
 A aba **POVS** mostra os fake POVs gravados que estão na pasta dos vídeos (e nas pastas dentro dela): os `.mp4` com `FakePOV` no
@@ -302,7 +306,7 @@ Os vídeos são de CS:GO. As transcrições estão em `docs/` (legenda automáti
 - O filtro do killfeed não funciona no HLAE 2.193.2 com o CS2 atual; por isso o programa exige o 2.194 (ver `preparo.py`).
 - Se o jogador morre logo depois da última kill, o clipe em primeira pessoa acaba ali.
 - Não minimize o CS2 durante a gravação.
-- O CS2 aberto pelo programa fica mudo no mixer do Windows; os vídeos saem com som. O som volta quando o jogo ou o
+- O CS2 aberto pelo programa fica mudo no mixer do Windows, menos na **Demo inteira no Fake POV**; os vídeos saem com som. O som volta quando o jogo ou o
   programa fecha. Se o programa travar com o CS2 mudo, o som volta no fim da próxima sessão do programa,
   ou reative-o no Mixer de volume do Windows.
 - O CS2 abre com `-insecure`: não dá para jogar online nessa sessão. Feche e abra pela Steam para jogar.

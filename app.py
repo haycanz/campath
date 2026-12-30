@@ -794,7 +794,9 @@ class App(ctk.CTk):
 
     def _rounds_card(self, parent):
         card = self._card(parent, "1. Escolha a jogada")
-        self.player = self._menu(card, [ALL], ALL, width=230, dynamic_resizing=False)
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(0, 8))
+        self.player = self._menu(row, [ALL], ALL, width=230, dynamic_resizing=False)
         self.player._open_dropdown_menu = self.pick_players  # a lista dele tem caixinhas, para marcar vários
         self.players, self.player_names, self.player_pop = set(), [], None  # nenhum marcado = todos
         self.by_kills = False
@@ -802,7 +804,9 @@ class App(ctk.CTk):
         self.bind("<FocusOut>", lambda _: self.player_pop and self.after(50, self.leave_players), add="+")
         self.bind("<Escape>", lambda _: self.close_players(), add="+")
         self.bind("<Configure>", lambda e: e.widget is self and self.close_players(), add="+")
-        self.player.pack(anchor="w", padx=14, pady=(0, 8))
+        self.player.pack(side="left")
+        self.whole_btn = self._button(row, "▶  Demo inteira no Fake POV", self.play_whole, width=210)
+        self.whole_btn.pack(side="right")
         self.table = self._table(card, 6, round=("Round", 60), player=("Jogador", 170), kills=("Kills", 50),
                                  detail=("Armas e ações", 300))
         self.table.heading("kills", command=lambda: self.sort_rounds(not self.by_kills))
@@ -2406,7 +2410,7 @@ class App(ctk.CTk):
 
     def set_busy(self, busy):
         self.busy = busy
-        for b in (self.create_btn, self.add_btn, self.play_btn, self.rec_btn, self.rec_all_btn, self.apply_btn, self.move_btn):
+        for b in (self.create_btn, self.add_btn, self.play_btn, self.whole_btn, self.rec_btn, self.rec_all_btn, self.apply_btn, self.move_btn):
             b.configure(state="disabled" if busy else "normal")
         self.trans_buttons()
         self.show_adjust(self.adjust_note.cget("text"), self.adjust_note.cget("text_color"))
@@ -2745,10 +2749,13 @@ class App(ctk.CTk):
         self.show_adjust()
 
     # ---- passo 3: assistir e gravar ----------------------------------------
-    def _ensure_game(self, demo, hide, size, look, clip=None):
-        """Deixa a demo carregada; com `clip`, já do jeito que ele precisa (o fake POV é escolhido na carga)."""
-        if not self.game.connect() or self.game.demo_path != Path(demo.path).resolve():
+    def _ensure_game(self, demo, hide, size, look, clip=None, again=False):
+        """Deixa a demo carregada; com `clip`, já do jeito que ele precisa (o fake POV é escolhido na carga).
+        `again` carrega mesmo que ela já esteja aberta."""
+        other = not self.game.connect() or self.game.demo_path != Path(demo.path).resolve()
+        if other:
             self.game.launch(*size, look, log=self.log)
+        if other or again:
             self.log("Carregando a demo no CS2...")
             self.game.play_demo(demo.path, hide, self.game.fake_pov_of(clip) if clip else "")
         self.game.match_end, self.game.feed = demo.match_end, self.feed
@@ -2772,6 +2779,37 @@ class App(ctk.CTk):
             self._ensure_game(demo, hide, size, look, clip)
             demo.time_offset = self.game.play_campath(clip, file, demo.time_offset, hide, draw, aim=aim)
         self.run(work, lambda _: self.status.set(f"Tocando no CS2: {clip.player}."))
+
+    def chosen_player(self):
+        """(nome, steamid) de quem está na jogada selecionada ou é o único marcado no menu; None se não dá para saber."""
+        h = self.selected_round()
+        if h:
+            return h.player, h.steamid
+        if len(self.players) == 1:
+            return next(((x.player, x.steamid) for x in (*self.highlights, *self.demo.actions) if x.player in self.players), None)
+
+    def play_whole(self):
+        """Toca a demo do começo ao fim no fake POV do jogador escolhido, com a barra do jogo para pausar e pular."""
+        if self.busy:
+            return
+        chosen = self.chosen_player() if self.demo and self.geo else None
+        if not chosen:
+            self.status.set("Marque um jogador no menu ou selecione uma jogada dele na lista.")
+            return
+        player, steamid = chosen
+        demo, _, size, look = self.play_options()
+        if steamid not in demo.tracks or steamid == "0":
+            self.status.set(f"{player} é um bot: o fake POV só funciona com jogadores.")
+            return
+        clip, aim = camera.whole_demo(demo, player, steamid), self.aim.get()
+
+        def work():
+            freezes = demo.freezes()
+            self._ensure_game(demo, False, size, look, clip, again=True)
+            self.game.play_campath(clip, None, demo.time_offset, False, aim=aim, sound=True,
+                                   at_ticks=game.round_schedule(self.feed, demo.round_start.values()))
+            self.game.skip_freezes(freezes)
+        self.run(work, lambda _: self.status.set(f"Tocando no CS2: demo inteira no fake POV de {player}."))
 
     def choose_folder(self):
         path = filedialog.askdirectory(title="Pasta dos vídeos", initialdir=self.folder.get() or None)

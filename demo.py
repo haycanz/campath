@@ -135,6 +135,23 @@ class Demo:
         """Tick em que o último round foi decidido."""
         return self.round_end.get(max(self.round_start), 1 << 30)
 
+    def freezes(self):
+        """(começo, fim, fim da apresentação dos times) de cada freeze time, em ticks; sem apresentação, o último é 0."""
+        ticks = lambda name: sorted({int(t) for t in df["tick"]}) if len(df := self.parser.parse_event(name)) else []
+        starts, out, last = ticks("round_start") or ticks("round_officially_ended"), [], 0
+        for end in ticks("round_freeze_end"):
+            before = [t for t in starts if last < t < end]
+            if before:
+                out.append((before[-1], end))
+            last = end
+        field, intro = "CCSGameRulesProxy.CCSGameRules.m_bTeamIntroPeriod", []
+        try:
+            df = self.parser.parse_ticks([field], ticks=[t for a, b in out for t in range(a, b, 8)])
+            intro = sorted({int(t) for t, on in zip(df["tick"], df[field]) if on is True or on == 1})
+        except Exception:  # demo antiga, sem esse campo
+            pass
+        return [(a, b, max((t + 8 for t in intro if a <= t < b), default=0)) for a, b in out]
+
     def steps(self):
         """Pequenos deslocamentos dos jogadores (a, b), na altura da cintura."""
         a, b = [], []

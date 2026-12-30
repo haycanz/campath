@@ -701,6 +701,13 @@ def _enemy_clips(demo, hl):
     return out
 
 
+def whole_demo(demo, player, steamid):
+    """A demo inteira no fake POV desse jogador, só para assistir. Começa no fim do primeiro freeze time (tocar um clipe
+    vai para 1 s antes do começo dele) e o fim fica além do último tick: nada a pausa no meio."""
+    start = min(demo.round_start.values()) + TICKRATE - 8
+    return Campath(FAKE_POV, KILLER, player, start, 1 << 30, *[np.zeros(0)] * 4, slot=demo.tracks[steamid].slot, steamid=steamid)
+
+
 def _kill_spans(demo, hl, kills, post=POV_POST):
     if not kills:
         return []

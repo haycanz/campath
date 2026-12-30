@@ -12,12 +12,14 @@ MARK = ROOT / "som_mudo.tmp"
 
 
 class Mute:
-    """Mudo enquanto o CS2 estiver aberto; devolve o som no fim, porque o Windows guarda o mudo de cada programa."""
+    """Mudo enquanto o CS2 estiver aberto, menos com `loud` ligado (a demo inteira, que é para assistir); devolve o som no fim, porque o Windows guarda o mudo de cada programa."""
 
     def __init__(self, running):
         self._running, self._stop, self._thread = running, threading.Event(), None
+        self.loud = False
 
     def start(self):
+        self.loud = False
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
@@ -37,6 +39,11 @@ class Mute:
                 try:  # o jogo pode abrir outra saída de som se o fone ou a caixa mudar
                     for s in AudioUtilities.GetAllSessions():
                         if not s.Process or s.Process.name().lower() != "cs2.exe":
+                            continue
+                        if self.loud:  # só tira o mudo que é nosso; o que o usuário pôs fica
+                            if muted.pop(s.InstanceIdentifier, None):
+                                s.SimpleAudioVolume.SetMute(0, None)
+                                MARK.unlink(missing_ok=True)
                             continue
                         if not s.SimpleAudioVolume.GetMute():
                             MARK.touch()
