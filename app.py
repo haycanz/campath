@@ -1176,7 +1176,7 @@ class App(ctk.CTk):
         win.withdraw()
         win.iconbitmap(ICON)
         dress(win)
-        win.title("Transição entre mapas")
+        win.title("Transição")
         win.resizable(False, False)
         win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.watch(win)
@@ -1206,7 +1206,7 @@ class App(ctk.CTk):
                 menus.append(menu)
         row = ctk.CTkFrame(card, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(0, 12))
-        ctk.CTkLabel(row, text="Clique numa jogada da lista na janela principal e repita com a outra demo. O killfeed só aparece no POV.",
+        ctk.CTkLabel(row, text="Clique numa jogada da lista e repita com a outra demo. No Voo pelo mapa, a segunda pode ser desta mesma demo.",
                      text_color=MUTED, font=(FONT, 12)).pack(side="left")
         self.other_btn = self._button(row, "Abrir outra demo", self.other_demo, width=140, height=28)
         self.other_btn.pack(side="right")
@@ -1221,6 +1221,7 @@ class App(ctk.CTk):
         def pick(kind):
             self.trans_kind = kind
             mark(kind)
+            self.show_sides()
             self.set_transition(None)
         mark = self._choices(box, transicao.HELP, 3, pick, 170)
         mark(self.trans_kind)
@@ -1270,6 +1271,8 @@ class App(ctk.CTk):
         owner = self.side_demos[i]
         if self.demo and owner in (None, str(self.demo.path)) and self.side_of_demo() == i:
             return "Clique numa jogada da lista"
+        if self.demo and self.trans_kind == transicao.FLIGHT and owner in (None, str(self.demo.path)):
+            return "Clique em outra jogada da lista, ou abra outra demo do mesmo mapa"
         kept = self.sessions.get(owner)
         return f"Volte para {kept['demo'].map} e clique numa jogada" if kept else "Abra a outra demo"
 
@@ -1286,6 +1289,8 @@ class App(ctk.CTk):
         i = self.side_of_demo()
         if i is not None and self.sides[i] is None:
             self.set_side(i)
+        elif i is not None and self.trans_kind == transicao.FLIGHT and self.sides[1 - i] is None and h is not self.sides[i].highlight:
+            self.set_side(1 - i)  # no Voo pelo mapa as duas jogadas podem ser da mesma demo
 
     def change_side(self, i):
         """Mudou a kill ou a câmera de um lado."""
@@ -1298,7 +1303,7 @@ class App(ctk.CTk):
     def set_transition(self, made):
         """Guarda a transição criada; None quando algo mudou e ela precisa ser refeita."""
         self.transition = made
-        self.trans_info.configure(text=f"{made[0].kind}, {made[0].seconds:.1f} s. A emenda só aparece no vídeo gravado." if made
+        self.trans_info.configure(text=f"{made[0].kind}, {made[0].seconds:.1f} s. A emenda só aparece no vídeo gravado.{' ' * bool(made[0].note)}{made[0].note}" if made
                                   else "O CS2 abre uma demo por vez: dá para assistir a cada lado, e a emenda sai no vídeo.")
         self.trans_buttons()
 
@@ -1333,7 +1338,8 @@ class App(ctk.CTk):
         look = dict(fov=round(self.fov.get()), track=self.track, spots=dict(self.spots))
 
         def work():
-            self.log("Procurando o melhor lugar para a troca de mapa...")
+            self.log("Procurando o caminho da câmera pelo mapa..." if kind == transicao.FLIGHT
+                     else "Procurando o melhor lugar para a troca de mapa...")
             made = transicao.build(*sides, kind, **look)
             folder = OUT / "transicoes"
             folder.mkdir(parents=True, exist_ok=True)
@@ -1383,7 +1389,8 @@ class App(ctk.CTk):
                 self.log(f"Gravando a transição em {demo.map}. Não minimize o CS2.")
                 self._ensure_game(demo, hide, size, look)
             clips = [(clip, file, side.demo) for clip, file, side in zip((made.leave, made.enter), files, sides)]
-            return video if self.game.record_transition(clips, made.over, video, fps, hide, self.cancel, aim, ready) else None
+            return video if self.game.record_transition(clips, made.over, video, fps, hide, self.cancel, aim, ready,
+                                                         made.intro) else None
         self.run(work, lambda video: self.status.set(f"Transição gravada: {video}" if video else "Gravação interrompida."))
         self.show_stop()
 

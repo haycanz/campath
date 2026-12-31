@@ -188,9 +188,23 @@ def ffmpeg_of(folder):
 
 
 def is_running(name):
+    if name.lower() == "cs2.exe":  # os servidores dedicados usam o mesmo .exe e não atrapalham
+        return any(_is_game(p) for p in psutil.process_iter(["name"]))
     out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH"], capture_output=True, text=True,
                          errors="replace", creationflags=subprocess.CREATE_NO_WINDOW).stdout
     return name.lower() in out.lower()
+
+
+def _is_game(process):
+    """É o CS2 de jogar, e não um servidor? Na dúvida, sim."""
+    if (process.info["name"] or "").lower() != "cs2.exe":
+        return False
+    try:
+        return "-dedicated" not in process.cmdline()
+    except psutil.NoSuchProcess:  # fechou agora
+        return False
+    except psutil.Error:
+        return True
 
 
 def own_games():
@@ -374,10 +388,11 @@ def _exposed(ffmpeg, video, size, samples, plan):
         read.wait()
 
 
-def join(ffmpeg, first, second, video, fps, samples, fade, swaps=(None, None), rushes=((), ())):
+def join(ffmpeg, first, second, video, fps, samples, fade, swaps=(None, None), rushes=((), ()), intro=None):
     """Emenda dois vídeos gravados a `fps * samples`: fusão de `fade` segundos, com borrão de movimento em volta dela.
 
     `swaps` é o instante de cada vídeo em que o corpo do jogador vira a visão dele; `rushes`, os dos saltos da câmera.
+    `intro` é um vídeo já em `fps`, que entra antes de tudo com um corte seco.
     """
     parts, over = (first, second), max(1, round(fade * fps))
     probes = [_probe(ffmpeg, part) for part in parts]
@@ -386,6 +401,12 @@ def join(ffmpeg, first, second, video, fps, samples, fade, swaps=(None, None), r
         raise GameError("A gravação de um dos lados da transição saiu curta demais.")
     if sizes[0] != sizes[1]:
         raise GameError("Os dois lados da transição foram gravados em tamanhos diferentes.")
+    opening, before = (), None
+    if intro:
+        count, sound, size = _probe(ffmpeg, intro)
+        if size != sizes[0]:
+            raise GameError("Os trechos da transição foram gravados em tamanhos diferentes.")
+        opening, before = _exposed(ffmpeg, intro, size, 1, [[(k, 1.0)] for k in range(count)]), (count / fps, sound)
     fade, seconds = over / fps, [n / fps for n in totals]
     swaps = [None if swap is None else _find_swap(ffmpeg, part, swap, fps * samples) for swap, part in zip(swaps, parts)]
     rushing = lambda t, i: max([0.0, *(float(_ramp(1.5 - abs(t - at) / RUSH_TIME)) for at in rushes[i])])
@@ -395,15 +416,19 @@ def join(ffmpeg, first, second, video, fps, samples, fade, swaps=(None, None), r
     a, b = (_exposed(ffmpeg, part, sizes[0], samples, plan) for part, plan in zip(parts, plans))
     args = [str(ffmpeg), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", "{}x{}".format(*sizes[0]),
             "-r", str(fps), "-i", "-"]
-    if all(sound for _, sound, _ in probes):
-        args += ["-i", str(first), "-i", str(second), "-filter_complex",
-                 f"[1:a]atrim=0:{seconds[0]:.4f}[c];[2:a]atrim=0:{seconds[1]:.4f}[d];[c][d]acrossfade=d={fade:.4f}[s]",
+    if all(sound for _, sound, _ in probes) and (not before or before[1]):
+        sounds = f"[1:a]atrim=0:{seconds[0]:.4f}[c];[2:a]atrim=0:{seconds[1]:.4f}[d];[c][d]acrossfade=d={fade:.4f}"
+        if before:
+            sounds += f"[e];[3:a]atrim=0:{before[0]:.4f}[i];[i][e]concat=n=2:v=0:a=1"
+        args += ["-i", str(first), "-i", str(second), *(["-i", str(intro)] if before else []), "-filter_complex", sounds + "[s]",
                  "-map", "0:v", "-map", "[s]", "-c:a", "aac", "-b:a", "192k"]
     with tempfile.TemporaryFile() as errors:
         write = subprocess.Popen([*args, "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
                                   "-movflags", "+faststart", str(video)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                  stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
+            for frame in opening:
+                write.stdin.write(frame)
             for k in range(totals[0] + totals[1] - over):
                 step = k - (totals[0] - over)
                 if step < 0:
@@ -421,6 +446,8 @@ def join(ffmpeg, first, second, video, fps, samples, fade, swaps=(None, None), r
             write.kill()
             raise
         finally:
+            if intro:
+                opening.close()
             a.close()
             b.close()
             failed = write.wait()
@@ -950,16 +977,24 @@ class Game:
         finally:
             shutil.rmtree(temp, ignore_errors=True)
 
-    def record_transition(self, sides, over, video, fps, hide_hud, cancel, aim, ready):
+    def record_transition(self, sides, over, video, fps, hide_hud, cancel, aim, ready, intro=None):
         """Grava os dois lados de uma transição e os emenda em `video`. Devolve se terminou.
 
         `sides` são (campath, arquivo, demo); `ready(demo)` deixa essa demo carregada no CS2.
+        `intro` é o clipe da visão do jogador que vem antes, da mesma demo do primeiro lado.
         """
         # grava com mais quadros do que o vídeo terá: a média deles é o borrão de movimento da troca
         samples, video = max(1, BLUR_FPS // fps), Path(video)
         temp = Path(tempfile.mkdtemp(prefix="_gravando_", dir=video.parent))
         try:
-            parts = []
+            parts, opening = [], None
+            if intro:  # sem câmera nem borrão: já sai no FPS do vídeo
+                file, demo = sides[0][1:]
+                ready(demo)
+                opening = temp / "antes.mov"
+                demo.time_offset, ok = self.record_campath(intro, file, demo.time_offset, opening, fps, hide_hud, cancel, aim)
+                if not ok or cancel.is_set():
+                    return False
             for i, (campath, file, demo) in enumerate(sides):
                 ready(demo)
                 parts.append(temp / f"lado{i}.mov")
@@ -969,7 +1004,7 @@ class Game:
                     return False
             swaps = [None if c.swap is None else (c.swap - c.start_tick) / TICKRATE for c, *_ in sides]
             rushes = [[(t - c.start_tick) / TICKRATE for t in c.rush] for c, *_ in sides]
-            join(self.ffmpeg(), *parts, video, fps, samples, 2 * over / TICKRATE, swaps, rushes)
+            join(self.ffmpeg(), *parts, video, fps, samples, 2 * over / TICKRATE, swaps, rushes, opening)
             return True
         finally:
             shutil.rmtree(temp, ignore_errors=True)

@@ -8,6 +8,8 @@ Os dois lados são calculados do mesmo jeito, do ponto de troca até os olhos; n
 
 Cada lado pode ser a visão do jogador ou um campath (Corpo caindo, Ombro...). Nesse caso a câmera sai do último ponto do
 campath, ou chega ao primeiro, em vez dos olhos. No estilo GTA não há caminho até lá: a imagem corta para cima do jogador.
+
+O Voo pelo mapa é diferente: serve para duas jogadas no mesmo mapa, e os dois lados são pedaços do mesmo campath; ver voo.py.
 """
 from dataclasses import dataclass, replace
 
@@ -15,6 +17,7 @@ import numpy as np
 
 import camera
 import routes
+import voo
 from camera import (KILLER, POST, POV_FOV, PRE, Campath, _aim, _body, _ease, _first_shot, _over_shoulder,
                     _smooth_path, _before_death, _view, _wrap, smoke_cover, split_clips, swap_tick, verify, eyes_of)
 from demo import TICKRATE
@@ -22,6 +25,7 @@ from demo import TICKRATE
 AUTO, WALL, SPIN, SKY = "Automática", "Objeto na frente", "Giro rápido", "Pelo céu"
 GROUND = "Pelo chão"
 GTA = "GTA (visto de cima)"
+FLIGHT = "Voo pelo mapa"
 HELP = {
     AUTO: "Testa parede, giro e céu nos dois mapas e usa a melhor. Se nenhuma couber, usa a GTA.",
     WALL: "A câmera passa colada numa parede e sai de trás de outra, já no segundo mapa.",
@@ -29,6 +33,7 @@ HELP = {
     SKY: "Sobe olhando para o céu num mapa e desce do céu no outro.",
     GROUND: "Mergulha até o chão tapar a imagem e sai do chão do outro mapa. Combina com a Sequência e o Corpo caindo.",
     GTA: "Como a troca de personagem do GTA: sobe em três saltos vendo tudo de cima, corre para o lado e desce no outro mapa.",
+    FLIGHT: "Só para duas jogadas no mesmo mapa: mostra a kill de fora, voa por cima das paredes e chega à outra jogada.",
 }
 VIEW = "Visão do jogador (POV)"
 # câmeras de cada lado. Na saída não entram as que terminam na visão do jogador: seriam iguais a ela
@@ -72,14 +77,14 @@ class Pick:
     view: str = VIEW
 
 
-def quiet_tick(demo, steamid, kill, travel):
-    """Tick em que a transição deve acabar: `CALM` segundos antes de o jogador começar a atirar para fazer a kill.
+def quiet_tick(demo, steamid, kill, travel, calm=CALM):
+    """Tick em que a transição deve acabar: `calm` segundos antes de o jogador começar a atirar para fazer a kill.
 
     Se ele já vinha atirando, recua até uma pausa entre os tiros. De preferência a pausa cabe também a viagem da câmera
     (`travel` segundos); sem nenhuma pausa assim nos 8 segundos antes da kill, vale a mais longa.
     """
     first, shots = int(_first_shot(demo, steamid, kill)), np.asarray(demo.shots.get(steamid, ()))
-    limit, need = kill - 8 * TICKRATE, CALM * TICKRATE
+    limit, need = kill - 8 * TICKRATE, calm * TICKRATE
     before = lambda t: int(max(shots[shots < t], default=-1 << 30))
     starts = [first]  # tiros que podem ser o primeiro visto, do último ao mais antigo
     while before(starts[-1]) >= limit:
@@ -95,11 +100,11 @@ def quiet_tick(demo, steamid, kill, travel):
 class Side:
     """Um lado da transição: a jogada e por onde a câmera pode andar em volta dela.
 
-    `top`: é para o estilo GTA, que fica mais tempo vendo o jogador de cima. `fov`, `track` e `spots` são as opções
+    `top`: é para o estilo GTA, que fica mais tempo vendo o jogador de cima. `flight`: é para o Voo pelo mapa. `fov`, `track` e `spots` são as opções
     gerais dos campaths; ver camera.build.
     """
 
-    def __init__(self, pick, out, top=False, fov=POV_FOV, track=camera.Track(), spots=None):
+    def __init__(self, pick, out, top=False, fov=POV_FOV, track=camera.Track(), spots=None, flight=False):
         demo, geo, highlight = pick.demo, pick.geo, pick.highlight
         self.demo, self.geo, self.out, self.player = demo, geo, out, highlight.player
         self.steamid = sid = highlight.steamid
@@ -110,8 +115,12 @@ class Side:
         self.base, self.fov, self.roll = None, POV_FOV, 0.0
         longest = int(max([sum(TOP_IN) + 1, *(p.time for p in PLANS.values())]) * TICKRATE) + 32
         self.travel = sum(TOP_IN) if top else max(p.time for p in PLANS.values())
+        self.calm = CALM
+        if flight:
+            longest, self.travel, self.calm = int(2 * voo.TIME * TICKRATE), voo.TIME * (1 - voo.LAND), voo.CALM
         if pick.view != VIEW:
             self._from_campath(highlight, pick.view, fov, track, spots or {})
+            self.edge = self.tick
             return
         track = track_
         first, last = self.kills[0].tick, self.kills[-1].tick
@@ -123,12 +132,14 @@ class Side:
             self.end = None
         else:
             self.start = None
-            self.tick = quiet_tick(demo, sid, first, self.travel)
+            self.tick = quiet_tick(demo, sid, first, self.travel, self.calm)
             self.end = _before_death(track, last, int(last + POST * TICKRATE))
         if not out and self.tick < longest:
             raise ValueError("A kill está perto demais do começo da demo.")
         self.eye, self.center, self.yaw, self.tilt = _body(demo, sid, self.tick - longest, self.tick + longest)
         self.mine = self.eye(float(self.tick))
+        # onde o Voo começa ou acaba; na saída ele volta um pouco no tempo, para a kill aparecer de novo
+        self.edge = max(self.start, int(last - voo.REPLAY * TICKRATE)) if out else self.tick
 
     def _from_campath(self, highlight, style, fov, track, spots):
         """O lado é um campath: a transição parte do último quadro dele ou chega ao primeiro."""
@@ -139,7 +150,7 @@ class Side:
         make = lambda: camera._killer_clips(demo, geo, highlight, kills, style, float(fov), False, [], track)[0]
         clip = make()
         if not out:  # o campath também precisa começar antes dos tiros
-            late = (clip.start_tick - quiet_tick(demo, highlight.steamid, kills[0].tick, self.travel)) / TICKRATE
+            late = (clip.start_tick - quiet_tick(demo, highlight.steamid, kills[0].tick, self.travel, self.calm)) / TICKRATE
             if late > 0:
                 old, camera.tweak = camera.tweak, replace(camera.tweak, before=late)
                 try:
@@ -624,12 +635,29 @@ def _gta(sides):
     return Transition(GTA, leave, enter, TOP_OVER)
 
 
+def _flight(first, second, look):
+    """O Voo pelo mapa: um caminho só, dividido entre as duas demos no tick da troca."""
+    sides = Side(first, True, flight=True, **look), Side(second, False, flight=True, **look)
+    before, after, rows, cut, note = voo.fly(sides)
+    leave, enter = slice(None, cut + voo.OVER + 1), slice(cut - voo.OVER, None)
+    a, intro = sides[0], None
+    if not a.base:  # a visão do jogador vai num trecho à parte, porque o voo volta no tempo
+        intro = camera._pov_clip(a.demo, first.highlight, a.kills, [(a.start, a.tick)])[0]
+        a.start = a.edge
+    made = _attach(a, before[leave], rows[leave], free=24)
+    if not a.base:
+        made.exit_tick, made.killfeed = None, False
+    return Transition(FLIGHT, made, _attach(sides[1], after[enter], rows[enter]), voo.OVER, intro, note)
+
+
 @dataclass
 class Transition:
     kind: str
     leave: Campath   # na primeira demo
     enter: Campath   # na segunda
     over: int        # ticks de fusão de cada lado da troca
+    intro: Campath | None = None  # visão do jogador que vem antes de `leave`, gravada à parte
+    note: str = ""   # aviso para mostrar junto
 
     @property
     def cuts(self):
@@ -637,7 +665,7 @@ class Transition:
 
     @property
     def seconds(self):
-        return self.leave.seconds + self.enter.seconds - 2 * self.over / TICKRATE
+        return self.leave.seconds + self.enter.seconds - 2 * self.over / TICKRATE + (self.intro.seconds if self.intro else 0)
 
 
 def _make(kind, sides, pairs, spots):
@@ -674,6 +702,8 @@ def _make(kind, sides, pairs, spots):
 
 def build(first, second, kind=AUTO, **look):
     """`first` e `second` são `Pick`: o que termina e o que começa. `look` são as opções gerais dos campaths; ver Side."""
+    if kind == FLIGHT:
+        return _flight(first, second, look)
     made = None
     if kind != GTA:
         try:

@@ -249,7 +249,7 @@ real do mapa, só usa posições em espaço aberto e confere o trajeto final tic
 - Os campaths ficam em `campaths/<demo>/` e abrem no HLAE com `mirv_campath load "caminho"`.
 - Distância, zoom e margens de tempo: constantes no começo de `camera.py`.
 
-## Transição entre mapas
+## Transição entre mapas ou jogadas
 A câmera sai dos olhos de um jogador numa demo e entra nos olhos de outro jogador em outra demo, num vídeo só.
 
 1. Clique em **Transição**, no menu do alto. Com a primeira demo aberta, selecione a jogada na janela principal e clique em
@@ -270,11 +270,22 @@ A câmera sai dos olhos de um jogador numa demo e entra nos olhos de outro jogad
 | Pelo céu | sobe olhando para o céu e desce do céu no outro mapa; só onde há céu aberto |
 | Pelo chão | mergulha até o chão tapar a tela e sai do chão do outro mapa; a Automática não a usa |
 | GTA (visto de cima) | corta para cima do jogador, sobe em três saltos, corre para o lado e desce no outro jogador; cabe em qualquer lugar |
+| Voo pelo mapa | só para duas jogadas no mesmo mapa: um campath contínuo que sai de uma e chega à outra; a Automática não o usa |
 
+- **Voo pelo mapa:** depois da última kill, corta da visão do jogador para ele de fora, com a imagem inclinada, e mostra a kill de novo.
+  A câmera recua, sobe por cima das paredes, quase para no alto, arranca e desce até o outro jogador, de onde corta para a visão dele
+  0,5 s antes do tiro. O round troca no trecho mais rápido, com as duas demos filmadas do mesmo ponto: as paredes coincidem e só os
+  jogadores mudam.
+  - As jogadas podem ser da **mesma demo** (com o Voo escolhido, clique numa e depois na outra) ou de duas demos do mesmo mapa.
+  - Com um campath na saída ou na chegada, o voo sai do último quadro dele ou chega ao primeiro, sem corte.
+  - Jogadas vizinhas: a câmera dá a volta por um ponto no alto. Em lugar muito apertado (dentro da Nuke, por exemplo) a busca pode levar
+    uns 20 s, e a janela avisa se o resultado puder sair com um tranco.
+  - **Assistir saída** começa no voo; a visão do jogador que vem antes é gravada à parte e entra no vídeo.
+  - Ritmo, duração, FOV e inclinação: constantes no começo de `voo.py`.
 - **Pelo chão** combina com a câmera **Sequência** ou Corpo caindo na saída e **Sequência** na entrada.
 - O vídeo começa 3 s antes da primeira kill do último grupo de kills da primeira jogada e vai até o fim do primeiro grupo
   da segunda (kills com mais de 8 s de distância são de grupos diferentes).
-- A câmera chega à segunda jogada 1,5 s antes de o jogador começar a atirar (`CALM` em `transicao.py`). Se ele já vinha
+- Menos no Voo, a câmera chega à segunda jogada 1,5 s antes de o jogador começar a atirar (`CALM` em `transicao.py`). Se ele já vinha
   atirando, a chegada recua até uma pausa entre os tiros.
 - O killfeed (só as kills do jogador) aparece enquanto a imagem é a visão dele; nos trechos de campath, não.
 - Na GTA, embaixo de um teto a câmera fica logo abaixo dele ou, se não couber, mostra o telhado. Tempos e alturas: `TOP_*`
