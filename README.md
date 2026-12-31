@@ -8,6 +8,13 @@ pede administrador e não mexe no que já está instalado. Sem internet, aparece
    Clique em uma para abrir; uma barra mostra o carregamento (demo, mapa e CS2 pelo HLAE). Dá para filtrar por período e por mapa
    e ordenar pelas mais recentes, sempre pela data do download. O ícone de atualizar procura novas demos na pasta. O ícone de pasta serve para demos de outras pastas, que depois também viram cards.
    Para trocar de demo, volte à aba **Demos**.
+   **Baixar demos novas:** um clique baixa, direto da Valve, as demos das suas últimas partidas (umas 9) que ainda não vieram. A Steam
+   precisa estar aberta e o CS2, fechado, enquanto a lista é lida. Dá para usar o programa durante o download; outro clique para. As demos que já
+   estiveram na pasta não voltam depois de apagadas; para ter uma de novo, baixe pelo CS2. Acima de 5 GB, o programa pergunta antes.
+   **Além das 9 últimas:** na engrenagem ao lado, ponha a sua chave da Web API da Steam e o código de autenticação do histórico (os botões
+   **Pegar** abrem as páginas). O programa passa a ler o histórico oficial da Valve, a partir da demo mais antiga do último mês. A Valve guarda
+   as demos por cerca de um mês. A chave fica em `partidas.json`, cifrada pela sua conta do Windows. Só entram partidas dos servidores da
+   Valve, não as da FACEIT. A lista é lida pelo boiler-writter (código aberto), baixado do GitHub e conferido por SHA-256; ver `baixar.py`.
    **Filtros:** o botão **+ Filtro**, em cima de cada card, abre uma janelinha para dar um nome ao filtro ou marcar um que já
    existe. O último menu do alto mostra só as demos com o filtro escolhido. Um filtro some quando nenhum card o usa mais.
    **Liberar espaço:** ponha o filtro `excluir` nas demos que não quer mais e clique em **Apagar demos com o filtro "excluir"**.

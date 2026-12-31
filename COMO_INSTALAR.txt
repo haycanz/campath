@@ -27,7 +27,8 @@ INSTALAÇÃO
 
 
 PRIMEIRO USO
-1. Baixe uma demo pelo CS2. Ela aparece na aba Demos.
+1. Com a Steam aberta e o CS2 fechado, clique em "Baixar demos novas", na aba
+   Demos. As demos baixadas pelo CS2 também aparecem ali.
 2. Clique na demo e espere ela abrir.
 3. Escolha a jogada na lista.
 4. Marque o que quer criar: Campaths, POV, Fake POV ou Fake POV dos inimigos

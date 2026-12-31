@@ -14,6 +14,7 @@ import time
 import tkinter as tk
 import traceback
 import unicodedata
+import webbrowser
 from dataclasses import replace
 from pathlib import Path
 from tkinter import Menu, colorchooser, filedialog, messagebox, ttk
@@ -21,6 +22,7 @@ from tkinter import Menu, colorchooser, filedialog, messagebox, ttk
 import customtkinter as ctk
 
 import ajustes
+import baixar
 import camera
 import demos
 import filtros
@@ -117,7 +119,11 @@ class App(ctk.CTk):
         self.for_transition = False  # escolhendo a outra demo de uma transição
         self.other_demos = self.cfg["other_demos"]  # abertas de fora da pasta do CS2
         self.demo_files, self.demo_count, self.demo_limit = [], 0, DEMO_PAGE
-        self.demo_error, self.finding = "", False
+        self.demo_error, self.finding, self.find_again = "", False, None
+        self.matches = baixar.Saved()  # partidas que já vieram e a chave do histórico
+        self.getter, self.get_text = None, ""  # o download das demos novas e o que ele está fazendo
+        self.get_cancel = threading.Event()
+        self.history_win = None  # janelinha da chave do histórico
         self.demo_pick, self.demo_reveal = None, False  # demo procurada por um fake POV, e se falta rolar até ela
         self.pov_files, self.pov_limit, self.pov_tag, self.pov_look = [], DEMO_PAGE, ALL_TAGS, 0
         self.demo_tags, self.pov_tags = filtros.Tags(self.cfg["demo_tags"]), filtros.Tags(self.cfg["pov_tags"])
@@ -348,6 +354,15 @@ class App(ctk.CTk):
         self.erase_btn = self._button(row, "", self.erase_demos, height=28)
         self.erase_btn.configure(text_color="#ff7b7b")
         self.erase_btn.pack(side="right")
+        gear = ctk.CTkButton(row, text="\ue713", command=self.edit_history, width=32, height=28, corner_radius=2, font=(ICONS, 14),
+                             text_color=ACCENT, fg_color=SOFT, hover_color=SOFT_HOVER)
+        gear.pack(side="right", padx=(2, 10))
+        self.get_btn = self._button(row, "Baixar demos novas", self.get_demos, height=28, width=150)
+        self.get_btn.pack(side="right")
+        for button, hint in ((self.get_btn, "Baixar as demos das suas últimas partidas que ainda não vieram."),
+                             (gear, "Buscar além das 9 últimas partidas.")):
+            button.bind("<Enter>", lambda _, hint=hint: self.getter or self.demo_note.configure(text=hint, text_color=TEXT), add="+")
+            button.bind("<Leave>", lambda _: self.note_demos(), add="+")
         self.demo_note = ctk.CTkLabel(row, text="", text_color=MUTED, font=(FONT, 12), anchor="w", justify="left", height=20)
         self.demo_note.pack(side="left", fill="x", expand=True)
         self.demo_grid = CardGrid(card, lambda d: d.map, self.demo_photo, self.jobs.put,
@@ -380,7 +395,8 @@ class App(ctk.CTk):
 
     def find_demos(self, then=None):
         """Procura as demos sem travar a janela; os cards aparecem quando a lista chega, e aí chama `then`."""
-        if self.finding:
+        if self.finding:  # a procura em andamento pode não ver o que acabou de chegar: repete no fim dela
+            self.find_again = then or self.find_again or (lambda: None)
             return
         self.finding = True
 
@@ -395,6 +411,7 @@ class App(ctk.CTk):
         def show(found):
             self.finding = False
             self.demo_files = found
+            self.matches.add(baixar.id_of(d.path) for d in found)
             maps = [ALL_MAPS, *sorted({d.title for d in found})]
             self.demo_map.configure(values=maps)
             if self.demo_map.get() not in maps:
@@ -402,6 +419,9 @@ class App(ctk.CTk):
             self.fill_demos(self.demo_limit)
             if then:
                 then()
+            again, self.find_again = self.find_again, None
+            if again:
+                self.find_demos(again)
         threading.Thread(target=look, daemon=True).start()
 
     def fill_demos(self, limit=None):
@@ -493,11 +513,123 @@ class App(ctk.CTk):
         if stuck:
             ask("showwarning", "Não deu para apagar:\n\n" + "\n".join(stuck[:8]))
 
+    def get_demos(self):
+        """Baixa as demos novas em segundo plano: dá para usar o programa enquanto isso. Outro clique para."""
+        if self.getter:
+            self.get_cancel.set()
+            self.get_btn.configure(state="disabled", text="Parando...")
+            return
+        folder = self.demo_folder()
+        if not folder:
+            self.demo_error = "Não encontrei o CS2 neste computador."
+            self.note_demos()
+            return
+        self.demo_error, self.get_text = "", "Preparando..."
+        self.get_cancel.clear()
+
+        def say(text):
+            def show():
+                self.get_text = text
+                if self.getter:
+                    self.note_demos()
+            self.jobs.put(show)
+
+        def confirm(count, size):
+            answer, answered = [], threading.Event()
+
+            def ask():
+                answer.append(messagebox.askyesno("Campath Automático", f"Faltam {count} demos, cerca de {size / 2 ** 30:.0f} GB no disco. "
+                                                  "Baixar todas?", parent=self))
+                answered.set()
+            self.jobs.put(ask)
+            while not answered.wait(0.2):
+                if self.get_cancel.is_set():
+                    return False
+            return answer[0]
+
+        def work():
+            try:
+                came, notes = baixar.run(folder, self.matches, say, confirm, lambda: self.jobs.put(self.find_demos), self.get_cancel)
+                many = "s" * (came > 1)
+                text = f"{came} demo{many} baixada{many}." if came else "Nenhuma demo nova para baixar."
+                self.jobs.put(lambda: end(" ".join([text, *notes])))
+            except baixar.Cancelled:
+                self.jobs.put(lambda: end("Download interrompido. Clique de novo para baixar o que falta."))
+            except Exception as e:
+                if not isinstance(e, game.GameError):
+                    traceback.print_exc()
+                self.jobs.put(lambda e=e: end("", str(e) or repr(e)))
+
+        def end(text, error=""):
+            self.getter, self.demo_error = None, error
+            self.get_btn.configure(state="normal", text="Baixar demos novas")
+            self.note_demos()
+            if text:
+                self.demo_note.configure(text=text, text_color=TEXT)
+            if not error:
+                self.find_demos(lambda: self.demo_note.configure(text=text, text_color=TEXT))
+        self.getter = threading.Thread(target=work, daemon=True)
+        self.get_btn.configure(text="Parar download")
+        self.note_demos()
+        self.getter.start()
+
+    def edit_history(self):
+        """Janelinha com a chave e o código que liberam o histórico oficial da Valve."""
+        if self.history_win and self.history_win.winfo_exists():
+            self.history_win.destroy()
+        win = self.history_win = ctk.CTkToplevel(self, fg_color=BG)
+        win.withdraw()
+        win.iconbitmap(ICON)
+        dress(win)
+        win.title("Histórico completo")
+        win.resizable(False, False)
+        win.transient(self)
+        win.bind("<Escape>", lambda _: win.destroy())
+        card = self._card(win, "Além das 9 últimas partidas")
+        card.pack(fill="x", padx=16, pady=16)
+        ctk.CTkLabel(card, text="Com a sua chave, o programa lê o seu histórico direto da Valve, sem o atraso dos sites. As demos ficam "
+                     "disponíveis por cerca de um mês. É opcional: sem ela, vêm as últimas 9.", text_color=MUTED, font=(FONT, 12),
+                     justify="left", anchor="w", wraplength=420).pack(fill="x", padx=14)
+        entries = []
+        for name, page, value in zip(("Chave da Web API da Steam", "Código de autenticação do histórico de partidas"),
+                                     (baixar.KEY_PAGE, baixar.CODE_PAGE), self.matches.keys()):
+            self._label(card, name)
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=14)
+            entry = ctk.CTkEntry(row, fg_color=FIELD, border_color=LINE, text_color=TEXT, corner_radius=2, font=(FONT, 13), width=310,
+                                 height=32, show="•")
+            entry.insert(0, value)
+            entry.pack(side="left", padx=(0, 8))
+            self._button(row, "Pegar", lambda page=page: webbrowser.open(page), width=100, height=32).pack(side="left")
+            entries.append(entry)
+        note = ctk.CTkLabel(card, text="Ficam só neste PC, cifrados pela sua conta do Windows. Não mostre a ninguém.\n"
+                            "Na página da chave, o domínio pode ser localhost.", text_color=MUTED, font=(FONT, 12), justify="left",
+                            anchor="w", wraplength=420)
+        note.pack(fill="x", padx=14, pady=(8, 4))
+
+        def save():
+            key, code = (e.get().strip() for e in entries)
+            if (key or code) and not re.fullmatch(r"[0-9A-Fa-f]{32}", key):
+                note.configure(text="A chave tem 32 letras e números. Confira se copiou inteira.", text_color=WARN)
+            elif key and not re.fullmatch(r"[A-Za-z0-9]{4}-[A-Za-z0-9]{5}-[A-Za-z0-9]{4}", code):
+                note.configure(text="O código de autenticação é assim: XXXX-XXXXX-XXXX.", text_color=WARN)
+            else:
+                try:
+                    self.matches.set_keys(key, code)
+                    win.destroy()
+                except OSError as e:
+                    note.configure(text=f"Não consegui guardar: {e}", text_color=WARN)
+        self._button(card, "Salvar", save, main=True, height=34).pack(fill="x", padx=14, pady=(6, 14))
+        self._place(win)
+
     def note_demos(self):
+        if self.getter:
+            self.demo_note.configure(text=self.get_text, text_color=TEXT)
+            return
         if self.demo_error:
             text = self.demo_error
         elif not self.demo_files:
-            text = "Nenhuma demo na pasta do CS2. Baixe uma no jogo, em Assistir, ou clique na pasta para abrir um arquivo."
+            text = "Nenhuma demo na pasta do CS2. Clique em Baixar demos novas, ou na pasta para abrir um arquivo."
         elif not self.demo_count:
             text = "Nenhuma demo com esses filtros."
         else:
@@ -2365,13 +2497,16 @@ class App(ctk.CTk):
         CONFIG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf8")
 
     def close(self):
-        if self.busy and not messagebox.askyesno("Campath Automático", parent=self.opening.win if self.state() == "withdrawn" else self, message="Ainda há uma tarefa em andamento. Fechar?"):
+        if (self.busy or self.getter) and not messagebox.askyesno("Campath Automático", parent=self.opening.win if self.state() == "withdrawn" else self, message="Ainda há uma tarefa em andamento. Fechar?"):
             return
         self.cancel.set()
+        self.get_cancel.set()
         self.save_config()
         for win in (self, self.opening.win):  # some na hora; o CS2 leva alguns segundos para fechar
             win.withdraw()
         self.update()
+        if self.getter:  # apaga a demo que ficou pela metade
+            self.getter.join(5)
         if self.game:
             self.game.close()
             if self.worker and self.worker.is_alive():  # sem o jogo, a gravação para e apaga os arquivos temporários
